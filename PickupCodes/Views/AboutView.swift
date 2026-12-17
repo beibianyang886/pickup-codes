@@ -324,7 +324,7 @@ struct AboutView: View {
         // 先查真实权限：无 App Group 时 suite 回读也会成功（私有容器），
         // 只比数量会误报「已同步」而小组件仍读不到。
         guard WidgetShared.isAppGroupAvailable else {
-            return "未获得 App Group 权限，签名时请保留 entitlements"
+            return "未获得 App Group 权限（\(WidgetShared.appGroupID)），签名时请保留 entitlements"
         }
         let snapshot = WidgetSnapshot.load()
         let pending = codes.filter { !$0.isPickedUp }.count
@@ -332,7 +332,7 @@ struct AboutView: View {
             return "已同步待取 \(pending) 个"
         }
         return "快照待取 \(snapshot.pendingCount) 个 / 实际 \(pending) 个，"
-            + "签名时请保留 App Group"
+            + "签名时请保留 App Group（\(WidgetShared.appGroupID)）"
     }
 
     private func settingsRow(icon: String, title: String,
@@ -402,7 +402,7 @@ struct AboutView: View {
     // MARK: - 说明卡
 
     private var noteCard: some View {
-        Text("个人自用。取件码数据只保存在本机，不上传服务器；平台取件通过各平台 App 的公开 scheme 跳转，京东、抖音暂无取件码直达页，跳到订单 /「我的」页后手动查找。桌面小组件与灵动岛需 App Group 权限，签名时请保留 entitlements。")
+        Text("个人自用。取件码数据只保存在本机，不上传服务器；平台取件通过各平台 App 的公开 scheme 跳转，京东、抖音暂无取件码直达页，跳到订单 /「我的」页后手动查找。桌面小组件与灵动岛需 App Group（\(WidgetShared.appGroupID)）权限，签名时请保留 entitlements。")
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .lineSpacing(4)

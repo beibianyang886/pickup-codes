@@ -101,7 +101,10 @@ enum ReminderService {
                                  createdAt: $0.createdAt)
             },
             updatedAt: Date())
-        snapshot.save()
+        let ok = snapshot.save()
+        // 诊断状态存本机，关于页展示：签名后 App Group 被剥离时这里为 false
+        UserDefaults.standard.set(ok, forKey: "widget.appGroupWritable")
+        WidgetCenter.shared.reloadTimelines(ofKind: "PickupCodesWidget")
         WidgetCenter.shared.reloadAllTimelines()
     }
 

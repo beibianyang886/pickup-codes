@@ -32,8 +32,24 @@ enum ReminderService {
             .requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
+    /// 上次全量同步签名：数据没变（每次回前台）不重复
+    /// 写快照/刷小组件/删建全部通知，避免回前台瞬间卡顿。
+    private static var lastSyncSignature: Int?
+
     /// 数据变化后全量同步：重排超时提醒 + 写小组件快照并刷新。
     static func sync(codes: [PickupCode]) {
+        var hasher = Hasher()
+        hasher.combine(isEnabled)
+        for item in codes {
+            hasher.combine(item.uuid)
+            hasher.combine(item.code)
+            hasher.combine(item.station)
+            hasher.combine(item.isPickedUp)
+            hasher.combine(item.createdAt)
+        }
+        let signature = hasher.finalize()
+        guard signature != lastSyncSignature else { return }
+        lastSyncSignature = signature
         syncWidgetSnapshot(codes: codes)
         syncNotifications(codes: codes)
         syncLiveActivity(codes: codes)
@@ -104,8 +120,8 @@ enum ReminderService {
         let ok = snapshot.save()
         // 诊断状态存本机，关于页展示：签名后 App Group 被剥离时这里为 false
         UserDefaults.standard.set(ok, forKey: "widget.appGroupWritable")
+        // 只刷本小组件，不 reloadAll（重复刷新无意义）
         WidgetCenter.shared.reloadTimelines(ofKind: "PickupCodesWidget")
-        WidgetCenter.shared.reloadAllTimelines()
     }
 
     // MARK: - 超时提醒

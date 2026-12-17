@@ -13,6 +13,7 @@ struct AddPickupCodeView: View {
     @State private var platform: PickupPlatform = .other
     @State private var note = ""
     @State private var parseMessage = ""
+    @State private var parseFeedback = 0
 
     var body: some View {
         NavigationStack {
@@ -29,6 +30,7 @@ struct AddPickupCodeView: View {
                         }
                         Spacer()
                         Button("解析") { parseSMS() }
+                            .glassButton(prominent: true, tint: .blue)
                             .disabled(smsText.isEmpty)
                     }
                     if !parseMessage.isEmpty {
@@ -54,12 +56,15 @@ struct AddPickupCodeView: View {
             }
             .navigationTitle("添加取件码")
             .navigationBarTitleDisplayMode(.inline)
+            .sensoryFeedback(.success, trigger: parseFeedback)
+            .animation(.pickupSpring, value: parseMessage)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") { save() }
+                        .glassButton(prominent: true, tint: .blue)
                         .disabled(code.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
@@ -75,6 +80,7 @@ struct AddPickupCodeView: View {
         station = parsed.station
         carrier = parsed.carrier
         platform = parsed.platform
+        parseFeedback += 1
         parseMessage = "已解析：取件码 \(parsed.code)" +
             (parsed.station.isEmpty ? "" : "，网点 \(parsed.station)") +
             (parsed.carrier.isEmpty ? "" : "，\(parsed.carrier)")

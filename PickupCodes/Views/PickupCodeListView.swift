@@ -134,21 +134,31 @@ struct PickupCodeListView: View {
         }
         return hasher.finalize()
     }
-    /// 待取按驿站分组：组内保持时间倒序，组按最新一条排序，
-    /// 无驿站归「未标注」并放最后。
+    /// 待取分组：有驿站名按驿站分；驿站为空时用平台名
+    /// （京东/抖音/拼多多/淘宝/菜鸟）；既无驿站（含快递柜）
+    /// 又无平台的统称「短信」并放最后。永不出现「未标注」。
+    /// 组内保持时间倒序，组按最新一条排序。
     struct StationGroup: Identifiable {
         var id: String { station }
         let station: String
         let items: [PickupCode]
     }
     private func pendingGroups(from pendingItems: [PickupCode]) -> [StationGroup] {
-        let grouped = Dictionary(grouping: pendingItems) {
-            $0.station.isEmpty ? "未标注" : $0.station
+        let grouped = Dictionary(grouping: pendingItems) { item -> String in
+            let station = item.station
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !station.isEmpty { return station }
+            switch item.platform {
+            case .sms, .other:
+                return "短信"
+            default:
+                return item.platform.rawValue
+            }
         }
         return grouped.map { StationGroup(station: $0.key, items: $0.value) }
             .sorted {
-                if $0.station == "未标注" { return false }
-                if $1.station == "未标注" { return true }
+                if $0.station == "短信" { return false }
+                if $1.station == "短信" { return true }
                 return ($0.items.first?.createdAt ?? .distantPast)
                     > ($1.items.first?.createdAt ?? .distantPast)
             }
@@ -248,7 +258,8 @@ struct PickupCodeListView: View {
                             }
                         } header: {
                             HStack(spacing: 6) {
-                                Image(systemName: "building.2")
+                                Image(systemName: group.station == "短信"
+                                      ? "message" : "building.2")
                                 Text("\(group.station)（\(group.items.count)）")
                             }
                             .font(.caption.weight(.semibold))

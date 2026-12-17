@@ -26,6 +26,7 @@
 		E1B2C3D4E5F60718293A4B08 /* PickupCodesWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B2C3D4E5F60718293A4B09 /* PickupCodesWidget.swift */; };
 		E1B2C3D4E5F60718293A4B0B /* PickupCodesWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E1B2C3D4E5F60718293A4B0A /* PickupCodesWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A1B2C3D4E5F60718293A4B03 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B04 /* Assets.xcassets */; };
+		F1B2C3D4E5F60718293A4B01 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = F1B2C3D4E5F60718293A4B02 /* libsqlite3.tbd */; };
 		DAEC28D91DE09A278CACFA1B /* PickupCodesApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/PickupCodesApp.swift; sourceTree = "<group>"; };
 		FA2EF7AB4EC8D404250C03C4 /* PickupCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Models/PickupCode.swift; sourceTree = "<group>"; };
 		D26BEC2B141FEDB969A8EF91 /* PickupCodeParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Services/PickupCodeParser.swift; sourceTree = "<group>"; };
@@ -50,6 +51,7 @@
 		E1B2C3D4E5F60718293A4B16 /* PickupCodesWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PickupCodesWidget/PickupCodesWidget.entitlements; sourceTree = "<group>"; };
 		E1B2C3D4E5F60718293A4B17 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PickupCodesWidget/Info.plist; sourceTree = "<group>"; };
 		E1B2C3D4E5F60718293A4B0A /* PickupCodesWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PickupCodesWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		F1B2C3D4E5F60718293A4B02 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
 		D2A57DC1D883FD21FB995169 /* PickupCodes.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PickupCodes.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DB0F6F37EBEB6EA094891243 = {
 			isa = PBXGroup;
@@ -77,6 +79,7 @@
 				E1B2C3D4E5F60718293A4B15 /* PickupCodes.entitlements */,
 				E1B2C3D4E5F60718293A4B16 /* PickupCodesWidget.entitlements */,
 				E1B2C3D4E5F60718293A4B17 /* Info.plist */,
+				F1B2C3D4E5F60718293A4B02 /* libsqlite3.tbd */,
 				86024CAD1E83101D97359D73 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -90,7 +93,7 @@
 		42AEFBAE01D2DFD981F7DA7D /* PickupCodes */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 97C3CCC2320F36428F396148;
-			buildPhases = (F2AB5FB218DA8B84623F4557, 55B558C7EF820E6E00E5993B, E1B2C3D4E5F60718293A4B12 /* Embed Foundation Extensions */);
+			buildPhases = (F2AB5FB218DA8B84623F4557, F1B2C3D4E5F60718293A4B03 /* Frameworks */, 55B558C7EF820E6E00E5993B, E1B2C3D4E5F60718293A4B12 /* Embed Foundation Extensions */);
 			buildRules = ();
 			dependencies = (E1B2C3D4E5F60718293A4B13 /* PBXTargetDependency */,);
 			name = PickupCodes;
@@ -127,13 +130,15 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-		E1B2C3D4E5F60718293A4B01 /* ReminderService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B2C3D4E5F60718293A4B02 /* ReminderService.swift */; };
-		E1B2C3D4E5F60718293A4B03 /* BackupService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B2C3D4E5F60718293A4B04 /* BackupService.swift */; };
-		E1B2C3D4E5F60718293A4B05 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B2C3D4E5F60718293A4B06 /* WidgetSnapshot.swift */; };
-		E1B2C3D4E5F60718293A4B07 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B2C3D4E5F60718293A4B06 /* WidgetSnapshot.swift */; };
-		E1B2C3D4E5F60718293A4B08 /* PickupCodesWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B2C3D4E5F60718293A4B09 /* PickupCodesWidget.swift */; };
-		E1B2C3D4E5F60718293A4B0B /* PickupCodesWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E1B2C3D4E5F60718293A4B0A /* PickupCodesWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
-		A1B2C3D4E5F60718293A4B03 /* Assets.xcassets in Resources */,
+				A1B2C3D4E5F60718293A4B03 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F1B2C3D4E5F60718293A4B03 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F1B2C3D4E5F60718293A4B01 /* libsqlite3.tbd in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -192,7 +197,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = PickupCodesWidget/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chris.pickupcodes.widget;
@@ -212,7 +217,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = PickupCodesWidget/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chris.pickupcodes.widget;
@@ -244,7 +249,7 @@
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -255,7 +260,7 @@
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -265,7 +270,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
 				CODE_SIGN_ENTITLEMENTS = PickupCodes/PickupCodes.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -275,7 +280,7 @@
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchStoryboardName = "";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chris.pickupcodes;
@@ -290,7 +295,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
 				CODE_SIGN_ENTITLEMENTS = PickupCodes/PickupCodes.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -300,7 +305,7 @@
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchStoryboardName = "";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chris.pickupcodes;

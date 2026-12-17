@@ -30,7 +30,8 @@ struct SplashView: View {
                 }
                 .frame(width: 176, height: 176)
                 .glassCard(cornerRadius: 88)
-                .scaleEffect(appeared ? 1 : 0.72)
+                // iOS 16 入场简化：只轻微缩放淡入
+                .scaleEffect(appeared ? 1 : (isLegacyIOS16 ? 0.94 : 0.72))
                 .opacity(appeared ? 1 : 0)
 
                 VStack(spacing: 8) {
@@ -47,11 +48,18 @@ struct SplashView: View {
         .contentShape(Rectangle())
         .onTapGesture { onFinish() }
         .onAppear {
-            withAnimation(.spring(response: 0.62, dampingFraction: 0.72)) {
-                appeared = true
-            }
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
-                badgePulse = true
+            if isLegacyIOS16 {
+                // iOS 16：短淡入，不做弹性缩放与无限脉冲动画
+                withAnimation(.easeOut(duration: 0.3)) {
+                    appeared = true
+                }
+            } else {
+                withAnimation(.spring(response: 0.62, dampingFraction: 0.72)) {
+                    appeared = true
+                }
+                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                    badgePulse = true
+                }
             }
         }
         .accessibilityElement(children: .combine)

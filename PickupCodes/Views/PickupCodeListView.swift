@@ -163,18 +163,29 @@ struct PickupCodeListView: View {
             ZStack {
                 AppBackground()
                 VStack(spacing: 0) {
-                    // 搜索 + 分类 chips 固定在顶部，不随列表滚动；
+                    // 大标题 + 搜索 + 分类 chips 固定在顶部，不随列表滚动；
                     // 实底与 App 背景顶部同色无缝融合，无阴影无分割线，
                     // 列表在其下方滚动被自然盖住，不用渐变遮罩吃字。
-                    if !codes.isEmpty {
-                        VStack(spacing: 10) {
+                    // 标题不用系统 navigationTitle 大标题：固定栏不在
+                    // List 滚动容器内，系统大标题收起动画与固定栏错位，
+                    // 滚动时大标题会缩进固定栏压住搜索框、与导航栏
+                    // 小标题叠出双标题鬼影。改页面内固定大标题一种形态，
+                    // 导航栏只留右上角「…」菜单，滚动全程不重叠。
+                    VStack(spacing: 10) {
+                        Text(isSelecting ? "已选 \(selectedIDs.count) 项" : "取件码")
+                            .font(.largeTitle.bold())
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 20)
+                            .animation(.pickupSpring, value: isSelecting)
+                            .animation(.pickupSpring, value: selectedIDs.count)
+                        if !codes.isEmpty {
                             searchBar
                             filterChips
                         }
-                        .padding(.top, 6)
-                        .padding(.bottom, 10)
-                        .background(AppPalette.backgroundTop)
                     }
+                    .padding(.top, 6)
+                    .padding(.bottom, 10)
+                    .background(AppPalette.backgroundTop)
                 List {
                     if !clipboardCandidates.isEmpty {
                         Section {
@@ -273,8 +284,11 @@ struct PickupCodeListView: View {
                 .animation(.pickupSpring, value: clipboardCandidates.map(\.code))
                 }
             }
-            .navigationTitle(isSelecting ? "已选 \(selectedIDs.count) 项" : "取件码")
-            // 导航栏不显示背景与底部分割线，滚动时保持渐变透明
+            // 标题已移到页面内固定大标题（见上方固定栏），
+            // 导航栏标题留空 + inline，杜绝大/小标题滚动重叠；
+            // 导航栏不显示背景与底部分割线，只留「…」菜单。
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 // 右上角只有一个「…」菜单按钮，玻璃圆与 morph

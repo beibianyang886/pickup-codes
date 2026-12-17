@@ -58,7 +58,9 @@ enum PickupCodeParser {
 
     /// 解析短信中的全部取件码（一条短信多个包裹时），按出现优先级去重
     static func parseAll(_ text: String) -> [ParsedPickup] {
-        let cleaned = text.replacingOccurrences(of: "\n", with: " ")
+        // 全角字母数字转半角，兼容「取件码：８-２-３４５６」类短信
+        let halfWidth = text.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? text
+        let cleaned = halfWidth.replacingOccurrences(of: "\n", with: " ")
         let codes = extractCodes(from: cleaned)
         guard !codes.isEmpty else { return [] }
         let station = extractStation(from: cleaned)
@@ -91,9 +93,9 @@ enum PickupCodeParser {
         // 显式标注格式（无需上下文）
         let explicitPatterns: [String] = [
             // 取件码8-2-3456 / 取件码为123456 / 提货码：88231 / 开柜码654321 / 自提码A12345
-            "(?:取件码|提货码|出库码|自提码|开柜码|取货码|柜码|取件号|提货号)(?:为|是)?[：:\\s]*([0-9A-Za-z][0-9A-Za-z\\-]{2,15})",
+            "(?:取件码|提货码|出库码|自提码|开柜码|取货码|柜码|取件号|提货号|取件密码|提货密码|开柜密码|取货密码|取货编号|取件编号|提货编号)(?:为|是)?[：:\\s]*([0-9A-Za-z][0-9A-Za-z\\-]{2,15})",
             // 凭5-2-7788取件 / 凭取件码123456取件
-            "凭(?:取件码|码)?\\s*([0-9A-Za-z][0-9A-Za-z\\-]{3,15})\\s*(?:取件|提货|开柜|到|至|前往)",
+            "凭(?:取件码|取件密码|密码|码)?\\s*([0-9A-Za-z][0-9A-Za-z\\-]{3,15})\\s*(?:取件|提货|开柜|到|至|前往)",
             // 凭码/输入/扫码 123456 取件
             "(?:凭码|输入|扫码)\\s*([0-9][0-9\\-]{3,11})\\s*(?:取件|开柜|提货)"
         ]

@@ -47,7 +47,16 @@ struct PlatformJumpView: View {
             .navigationTitle("平台取件")
             .sensoryFeedback(.impact(weight: .light), trigger: jumpFeedback)
             .onAppear {
-                withAnimation(.pickupSpring) { appeared = true }
+                // 每次点开平台取件 Tab 都重播错峰入场：
+                // 先无动画重置到隐藏态，下一帧再弹性入场，
+                // 否则 appeared 已是 true 时动画不会重跑。
+                appeared = false
+                DispatchQueue.main.async {
+                    withAnimation(.pickupSpring) { appeared = true }
+                }
+            }
+            .onDisappear {
+                appeared = false
             }
         }
     }
@@ -84,6 +93,7 @@ struct PlatformJumpView: View {
                 }
                 .buttonStyle(PressableScaleButtonStyle())
                 .opacity(appeared ? 1 : 0)
+                .scaleEffect(appeared ? 1 : 0.82)
                 .offset(y: appeared ? 0 : 16)
                 .animation(.spring(response: 0.5, dampingFraction: 0.8)
                     .delay(Double(index) * 0.06), value: appeared)

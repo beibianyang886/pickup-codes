@@ -8,6 +8,9 @@ struct ContentView: View {
     @State private var selection = 0
     @State private var importToast = ""
     @State private var importFeedback = 0
+    /// 开屏只在冷启动播一次：状态挂在根视图上，
+    /// 切后台再回来根视图不重建，不会重播。
+    @State private var showingSplash = true
 
     var body: some View {
         // iOS 26 上系统 Tab 栏自动采用液态玻璃悬浮样式；
@@ -54,6 +57,25 @@ struct ContentView: View {
             }
         }
         .animation(.pickupSpring, value: importToast)
+        .overlay {
+            if showingSplash {
+                SplashView { dismissSplash() }
+                    .transition(.opacity.combined(with: .scale(scale: 1.04)))
+                    .zIndex(1)
+            }
+        }
+        .task {
+            // 开屏约 1.2 秒后平滑过渡到首页（点按可提前跳过）
+            try? await Task.sleep(for: .seconds(1.2))
+            dismissSplash()
+        }
+    }
+
+    private func dismissSplash() {
+        guard showingSplash else { return }
+        withAnimation(.easeInOut(duration: 0.45)) {
+            showingSplash = false
+        }
     }
 
     private func handleImportURL(_ url: URL) {

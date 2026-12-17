@@ -10,6 +10,11 @@ struct PickupCodeListView: View {
     @State private var clipboardCandidates: [ParsedPickup] = []
     @State private var clipboardRawText = ""
     @State private var feedbackTrigger = 0
+    /// 多选模式：勾选集合以 persistentModelID 为键，列表增删不串位
+    @State private var isSelecting = false
+    @State private var selectedIDs: Set<PersistentIdentifier> = []
+    @State private var showingBatchDeleteConfirm = false
+    @State private var selectionFeedback = 0
 
     private var addButton: some View {
         Button {
@@ -27,6 +32,13 @@ struct PickupCodeListView: View {
 
     private var pending: [PickupCode] { codes.filter { !$0.isPickedUp } }
     private var done: [PickupCode] { codes.filter { $0.isPickedUp } }
+
+    private var selectedItems: [PickupCode] {
+        codes.filter { selectedIDs.contains($0.persistentModelID) }
+    }
+    private var allSelected: Bool {
+        !codes.isEmpty && selectedIDs.count == codes.count
+    }
 
     var body: some View {
         NavigationStack {
@@ -86,8 +98,16 @@ struct PickupCodeListView: View {
                 .animation(.pickupSpring, value: pending.count)
                 .animation(.pickupSpring, value: clipboardCandidates.map(\.code))
             }
-            .navigationTitle("取件码")
+            .navigationTitle(isSelecting ? "已选 \(selectedIDs.count) 项" : "取件码")
             .toolbar {
+                if !codes.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(isSelecting ? "取消" : "选择") {
+                            toggleSelecting()
+                        }
+                        .fontWeight(.medium)
+                    }
+                }
                 if #available(iOS 26, *) {
                     ToolbarItem(placement: .primaryAction) {
                         addButton
@@ -99,11 +119,33 @@ struct PickupCodeListView: View {
                     }
                 }
             }
+            .safeAreaInset(edge: .bottom) {
+                if isSelecting {
+                    batchActionBar
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .confirmationDialog("删除选中的 \(selectedIDs.count) 条取件码？",
+                                isPresented: $showingBatchDeleteConfirm,
+                                titleVisibility: .visible) {
+                Button("删除 \(selectedIDs.count) 条", role: .destructive) {
+                    batchDelete()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("删除后无法恢复。")
+            }
             .sheet(isPresented: $showingAdd) {
                 AddPickupCodeView()
                     .presentationDragIndicator(.visible)
             }
             .sensoryFeedback(.success, trigger: feedbackTrigger)
+            .sensoryFeedback(.selection, trigger: selectionFeedback)
+            .animation(.pickupSpring, value: isSelecting)
+            .onChange(of: codes.map(\.persistentModelID)) { _, ids in
+                // 列表变化后剔除已不存在的勾选，避免计数虚高
+                selectedIDs.formIntersection(Set(ids))
+            }
             .onAppear(perform: checkClipboard)
             .onReceive(NotificationCenter.default.publisher(
                 for: UIApplication.didBecomeActiveNotification)) { _ in
@@ -157,10 +199,48 @@ struct PickupCodeListView: View {
                          leadingIcon: String,
                          leadingTint: Color,
                          leadingAction: @escaping () -> Void) -> some View {
-        NavigationLink {
-            PickupCodeDetailView(item: item)
-        } label: {
-            PickupCodeRow(item: item)
+        Group {
+            if isSelecting {
+                // 多选模式：点行勾选/取消，不进详情、不触发滑动操作
+                Button {
+                    toggleSelection(item)
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: selectedIDs.contains(item.persistentModelID)
+                              ? "checkmark.circle.fill" : "circle")
+                            .font(.title2)
+                            .foregroundStyle(selectedIDs.contains(item.persistentModelID)
+                                             ? AppPalette.accent : Color.secondary.opacity(0.5))
+                            .contentTransition(.symbolEffect(.replace))
+                        PickupCodeRow(item: item)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(selectedIDs.contains(item.persistentModelID)
+                                    ? "取消选择 \(item.code)" : "选择 \(item.code)")
+            } else {
+                NavigationLink {
+                    PickupCodeDetailView(item: item)
+                } label: {
+                    PickupCodeRow(item: item)
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button(role: .destructive) {
+                        withAnimation(.pickupSpring) { modelContext.delete(item) }
+                        feedbackTrigger += 1
+                    } label: {
+                        Label("删除", systemImage: "trash")
+                    }
+                }
+                .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                    Button {
+                        leadingAction()
+                    } label: {
+                        Label(leadingTitle, systemImage: leadingIcon)
+                    }
+                    .tint(leadingTint)
+                }
+            }
         }
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
@@ -168,22 +248,91 @@ struct PickupCodeListView: View {
         .transition(.asymmetric(
             insertion: .move(edge: .top).combined(with: .opacity),
             removal: .move(edge: .leading).combined(with: .opacity)))
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+    }
+
+    // MARK: - 多选 / 全选
+
+    /// 多选底部操作栏：全选/取消全选、批量标记已取、批量删除
+    private var batchActionBar: some View {
+        HStack(spacing: 12) {
+            Button(allSelected ? "取消全选" : "全选") {
+                withAnimation(.pickupSpring) {
+                    selectedIDs = allSelected
+                        ? []
+                        : Set(codes.map(\.persistentModelID))
+                }
+                selectionFeedback += 1
+            }
+            .fontWeight(.medium)
+
+            Spacer()
+
+            Button {
+                batchMarkPickedUp()
+            } label: {
+                Label("标记已取", systemImage: "checkmark.circle")
+            }
+            .disabled(!selectedItems.contains { !$0.isPickedUp })
+
             Button(role: .destructive) {
-                withAnimation(.pickupSpring) { modelContext.delete(item) }
-                feedbackTrigger += 1
+                showingBatchDeleteConfirm = true
             } label: {
                 Label("删除", systemImage: "trash")
             }
+            .disabled(selectedIDs.isEmpty)
         }
-        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            Button {
-                leadingAction()
-            } label: {
-                Label(leadingTitle, systemImage: leadingIcon)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .glassCard(cornerRadius: 24)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
+    }
+
+    private func toggleSelecting() {
+        withAnimation(.pickupSpring) {
+            isSelecting.toggle()
+            if !isSelecting { selectedIDs = [] }
+        }
+        selectionFeedback += 1
+    }
+
+    private func toggleSelection(_ item: PickupCode) {
+        withAnimation(.pickupSpring) {
+            if selectedIDs.contains(item.persistentModelID) {
+                selectedIDs.remove(item.persistentModelID)
+            } else {
+                selectedIDs.insert(item.persistentModelID)
             }
-            .tint(leadingTint)
         }
+        selectionFeedback += 1
+    }
+
+    private func exitSelecting() {
+        withAnimation(.pickupSpring) {
+            isSelecting = false
+            selectedIDs = []
+        }
+    }
+
+    private func batchMarkPickedUp() {
+        withAnimation(.pickupSpring) {
+            for item in selectedItems where !item.isPickedUp {
+                item.isPickedUp = true
+                item.pickedUpAt = Date()
+            }
+        }
+        feedbackTrigger += 1
+        exitSelecting()
+    }
+
+    private func batchDelete() {
+        withAnimation(.pickupSpring) {
+            for item in selectedItems {
+                modelContext.delete(item)
+            }
+        }
+        feedbackTrigger += 1
+        exitSelecting()
     }
 
     private func markPickedUp(_ item: PickupCode) {

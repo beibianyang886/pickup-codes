@@ -230,6 +230,24 @@ struct AboutView: View {
 
             Divider()
 
+            HStack(spacing: 14) {
+                Image(systemName: "rectangle.on.rectangle")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(AppPalette.accent)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("桌面小组件数据")
+                        .font(.body.weight(.medium))
+                    Text(widgetDiagnostic)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(.vertical, 14)
+
+            Divider()
+
             Button {
                 showingExporter = true
             } label: {
@@ -263,6 +281,18 @@ struct AboutView: View {
         .padding(.horizontal, 20)
         .glassCard(cornerRadius: 28)
         .animation(.pickupSpring, value: backupMessage)
+    }
+
+    /// 小组件快照诊断：回读 App Group 快照与实际待取数对比，
+    /// 不一致多半是签名时 App Group entitlement 被剥离/未注册。
+    private var widgetDiagnostic: String {
+        let snapshot = WidgetSnapshot.load()
+        let pending = codes.filter { !$0.isPickedUp }.count
+        if snapshot.pendingCount == pending {
+            return "已同步待取 \(pending) 个"
+        }
+        return "快照待取 \(snapshot.pendingCount) 个 / 实际 \(pending) 个，"
+            + "签名时请保留 App Group"
     }
 
     private func settingsRow(icon: String, title: String,

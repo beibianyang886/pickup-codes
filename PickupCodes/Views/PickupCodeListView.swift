@@ -79,8 +79,12 @@ struct PickupCodeListView: View {
                         showingAdd = true
                     } label: {
                         Image(systemName: "plus")
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .background(Circle().fill(Color.blue))
                     }
-                    .glassButton(tint: AppPalette.accent)
+                    .buttonStyle(.plain)
                     .accessibilityLabel("添加取件码")
                 }
             }

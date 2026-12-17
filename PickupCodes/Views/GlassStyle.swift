@@ -6,9 +6,12 @@ import UIKit
 /// - iOS 26+：使用系统 `.glassEffect()` / `.buttonStyle(.glass)` 真玻璃材质，
 ///   标准 Tab 栏、工具栏、Sheet 由系统自动采用液态玻璃。
 /// - iOS 17–25：回退到 `.ultraThinMaterial` 毛玻璃卡片与 bordered 按钮，
-///   视觉接近但不是真液态玻璃。
+///   视觉接近但不是真液态玻璃；触感走系统 sensoryFeedback，
+///   图标切换走 symbolEffect replace。
+/// - iOS 16：基础毛玻璃（`.thinMaterial` + 更明显的描边/阴影保证层次），
+///   触感回退 UIKit feedback generator，图标切换回退淡入淡出。
 /// 所有 iOS 26 API 都只出现在 `#available(iOS 26, *)` 分支内，
-/// 部署目标保持 iOS 17.0，编译需 iOS 26 SDK（Xcode 26+）。
+/// 部署目标 iOS 16.0，编译需 iOS 26 SDK（Xcode 26+）。
 /// 全 App 统一的中性配色：浅灰蓝 / 深灰为主，低饱和蓝灰只做小面积强调。
 /// 平台品牌色不再铺满卡片，避免与背景互相抢色。
 enum AppPalette {
@@ -50,7 +53,7 @@ extension View {
             } else {
                 self.glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
             }
-        } else {
+        } else if #available(iOS 17, *) {
             self
                 .background {
                     RoundedRectangle(cornerRadius: cornerRadius)
@@ -66,6 +69,24 @@ extension View {
                     RoundedRectangle(cornerRadius: cornerRadius)
                         .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
                 }
+        } else {
+            // iOS 16 基础毛玻璃：材质略厚 + 描边/阴影补层次
+            self
+                .background {
+                    RoundedRectangle(cornerRadius: cornerRadius)
+                        .fill(.thinMaterial)
+                        .overlay {
+                            if let tint {
+                                RoundedRectangle(cornerRadius: cornerRadius)
+                                    .fill(tint.opacity(0.08))
+                            }
+                        }
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: cornerRadius)
+                        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.8)
+                }
+                .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
         }
     }
 
@@ -165,7 +186,7 @@ extension Animation {
 
 /// 滚动顶部渐变：取消顶部分割线，内容滚到导航栏下时渐变透明。
 /// - iOS 26：系统 scrollEdgeEffectStyle(.soft) 玻璃渐变边缘。
-/// - iOS 17–25：隐藏导航栏背景/分割线 + 自定义顶部渐变遮罩
+/// - iOS 16–25：隐藏导航栏背景/分割线 + 自定义顶部渐变遮罩
 ///   （深/浅色自适应，从半透明到全透明，不拦截触摸）。
 struct ScrollEdgeFadeModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
@@ -200,5 +221,93 @@ struct ScrollEdgeFadeModifier: ViewModifier {
 extension View {
     func scrollEdgeFade() -> some View {
         modifier(ScrollEdgeFadeModifier())
+    }
+}
+
+
+// MARK: - iOS 16 / 17 版本适配（触感、图标切换、onChange）
+
+/// 触感类型（与 iOS 17 sensoryFeedback 对应）。
+enum PickupHaptic {
+    case success
+    case selection
+    case impactLight
+    case impactMedium
+}
+
+/// iOS 17+ 用系统 sensoryFeedback；iOS 16 回退 UIKit generator。
+struct SensoryFeedbackCompatModifier: ViewModifier {
+    let haptic: PickupHaptic
+    let trigger: Int
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 17, *) {
+            switch haptic {
+            case .success:
+                content.sensoryFeedback(.success, trigger: trigger)
+            case .selection:
+                content.sensoryFeedback(.selection, trigger: trigger)
+            case .impactLight:
+                content.sensoryFeedback(.impact(weight: .light),
+                                        trigger: trigger)
+            case .impactMedium:
+                content.sensoryFeedback(.impact(weight: .medium),
+                                        trigger: trigger)
+            }
+        } else {
+            content.onChange(of: trigger) { _ in
+                switch haptic {
+                case .success:
+                    UINotificationFeedbackGenerator()
+                        .notificationOccurred(.success)
+                case .selection:
+                    UISelectionFeedbackGenerator().selectionChanged()
+                case .impactLight:
+                    UIImpactFeedbackGenerator(style: .light)
+                        .impactOccurred()
+                case .impactMedium:
+                    UIImpactFeedbackGenerator(style: .medium)
+                        .impactOccurred()
+                }
+            }
+        }
+    }
+}
+
+/// 图标切换过渡：iOS 17+ symbolEffect replace；iOS 16 淡入淡出。
+struct SymbolReplaceTransitionModifier: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 17, *) {
+            content.contentTransition(.symbolEffect(.replace))
+        } else {
+            content.contentTransition(.opacity)
+        }
+    }
+}
+
+extension View {
+    func sensoryFeedbackCompat(_ haptic: PickupHaptic,
+                               trigger: Int) -> some View {
+        modifier(SensoryFeedbackCompatModifier(haptic: haptic,
+                                               trigger: trigger))
+    }
+
+    func symbolReplaceTransition() -> some View {
+        modifier(SymbolReplaceTransitionModifier())
+    }
+
+    /// 双参 onChange 是 iOS 17+；iOS 16 用单参版（新值）。
+    @ViewBuilder
+    func onChangeCompat<Value: Equatable>(
+        of value: Value,
+        perform action: @escaping (Value) -> Void
+    ) -> some View {
+        if #available(iOS 17, *) {
+            self.onChange(of: value) { _, newValue in action(newValue) }
+        } else {
+            self.onChange(of: value, perform: action)
+        }
     }
 }

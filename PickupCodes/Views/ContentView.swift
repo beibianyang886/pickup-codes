@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var store: PickupStore
+    @Environment(\.scenePhase) private var scenePhase
     private var codes: [PickupCode] { store.codes }
 
     @State private var selection = 0
@@ -92,6 +93,13 @@ struct ContentView: View {
         .task {
             ReminderService.requestAuthorizationIfNeeded()
             ReminderService.sync(codes: codes)
+        }
+        // 每次回到前台都重写小组件快照并刷新：
+        // 签名安装后首次打开、小组件先添加后开 App 等场景都兜底
+        .onChangeCompat(of: scenePhase) { phase in
+            if phase == .active {
+                ReminderService.sync(codes: codes)
+            }
         }
     }
 

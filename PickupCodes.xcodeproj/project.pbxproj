@@ -1,0 +1,167 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = { };
+	objectVersion = 56;
+	objects = {
+		C45CA831C12FCE12545A21AE /* PickupCodesApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAEC28D91DE09A278CACFA1B /* PickupCodesApp.swift */; };
+		051F7CD966ED4956C9E6D108 /* PickupCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA2EF7AB4EC8D404250C03C4 /* PickupCode.swift */; };
+		10464D52B8CBA05EAB701502 /* PickupCodeParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = D26BEC2B141FEDB969A8EF91 /* PickupCodeParser.swift */; };
+		F148A5CC1968FA146A17967F /* PlatformJump.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37FD3B4C574C7A69164762B3 /* PlatformJump.swift */; };
+		9A4D2C699351CD1A06E0791E /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0832C030BBF1D3BFD95FF509 /* ContentView.swift */; };
+		476101A0132DBE0C5DEEE3C7 /* PickupCodeListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 389391620676B32E9E22DCBE /* PickupCodeListView.swift */; };
+		E50E45148F5428C1F490E842 /* PickupCodeDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 801DE9709E15811B2C19CEC2 /* PickupCodeDetailView.swift */; };
+		1C0899C0F828C2152A7FA37E /* AddPickupCodeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A63F124ACD9908DFF3463BCB /* AddPickupCodeView.swift */; };
+		A2E95061E7207D77EB2CA1C9 /* PlatformJumpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4D7FA801F6E7D7AB2BE453D /* PlatformJumpView.swift */; };
+		DAEC28D91DE09A278CACFA1B /* PickupCodesApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/PickupCodesApp.swift; sourceTree = "<group>"; };
+		FA2EF7AB4EC8D404250C03C4 /* PickupCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Models/PickupCode.swift; sourceTree = "<group>"; };
+		D26BEC2B141FEDB969A8EF91 /* PickupCodeParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Services/PickupCodeParser.swift; sourceTree = "<group>"; };
+		37FD3B4C574C7A69164762B3 /* PlatformJump.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Services/PlatformJump.swift; sourceTree = "<group>"; };
+		0832C030BBF1D3BFD95FF509 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Views/ContentView.swift; sourceTree = "<group>"; };
+		389391620676B32E9E22DCBE /* PickupCodeListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Views/PickupCodeListView.swift; sourceTree = "<group>"; };
+		801DE9709E15811B2C19CEC2 /* PickupCodeDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Views/PickupCodeDetailView.swift; sourceTree = "<group>"; };
+		A63F124ACD9908DFF3463BCB /* AddPickupCodeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Views/AddPickupCodeView.swift; sourceTree = "<group>"; };
+		F4D7FA801F6E7D7AB2BE453D /* PlatformJumpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Views/PlatformJumpView.swift; sourceTree = "<group>"; };
+		D2A57DC1D883FD21FB995169 /* PickupCodes.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PickupCodes.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		DB0F6F37EBEB6EA094891243 = {
+			isa = PBXGroup;
+			children = (
+				DAEC28D91DE09A278CACFA1B /* PickupCodesApp.swift */,
+				FA2EF7AB4EC8D404250C03C4 /* PickupCode.swift */,
+				D26BEC2B141FEDB969A8EF91 /* PickupCodeParser.swift */,
+				37FD3B4C574C7A69164762B3 /* PlatformJump.swift */,
+				0832C030BBF1D3BFD95FF509 /* ContentView.swift */,
+				389391620676B32E9E22DCBE /* PickupCodeListView.swift */,
+				801DE9709E15811B2C19CEC2 /* PickupCodeDetailView.swift */,
+				A63F124ACD9908DFF3463BCB /* AddPickupCodeView.swift */,
+				F4D7FA801F6E7D7AB2BE453D /* PlatformJumpView.swift */,
+				86024CAD1E83101D97359D73 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		86024CAD1E83101D97359D73 /* Products */ = {
+			isa = PBXGroup;
+			children = (D2A57DC1D883FD21FB995169 /* PickupCodes.app */,);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		42AEFBAE01D2DFD981F7DA7D /* PickupCodes */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 97C3CCC2320F36428F396148;
+			buildPhases = (F2AB5FB218DA8B84623F4557, 55B558C7EF820E6E00E5993B);
+			buildRules = ();
+			dependencies = ();
+			name = PickupCodes;
+			productName = PickupCodes;
+			productReference = D2A57DC1D883FD21FB995169;
+			productType = "com.apple.product-type.application";
+		};
+		F2AB5FB218DA8B84623F4557 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C45CA831C12FCE12545A21AE /* PickupCodesApp.swift in Sources */,
+				051F7CD966ED4956C9E6D108 /* PickupCode.swift in Sources */,
+				10464D52B8CBA05EAB701502 /* PickupCodeParser.swift in Sources */,
+				F148A5CC1968FA146A17967F /* PlatformJump.swift in Sources */,
+				9A4D2C699351CD1A06E0791E /* ContentView.swift in Sources */,
+				476101A0132DBE0C5DEEE3C7 /* PickupCodeListView.swift in Sources */,
+				E50E45148F5428C1F490E842 /* PickupCodeDetailView.swift in Sources */,
+				1C0899C0F828C2152A7FA37E /* AddPickupCodeView.swift in Sources */,
+				A2E95061E7207D77EB2CA1C9 /* PlatformJumpView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		55B558C7EF820E6E00E5993B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {LastSwiftUpdateCheck = 1500; LastUpgradeCheck = 1500; TargetAttributes = {42AEFBAE01D2DFD981F7DA7D = {CreatedOnToolsVersion = 15.0; }; }; };
+			buildConfigurationList = B70BFAED9452B281FBE6DE10;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (en, "zh-Hans", Base);
+			mainGroup = DB0F6F37EBEB6EA094891243;
+			productRefGroup = 86024CAD1E83101D97359D73;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (42AEFBAE01D2DFD981F7DA7D);
+		};
+		334F7C4EB9A16718BE95AA75 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		9E54625B130519BC1DA1AA0A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		B44DEBB5BA58B0B2BC96A238 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PickupCodes/Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchStoryboardName = "";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.chris.pickupcodes;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		E945769BF746F4C1E963E847 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PickupCodes/Info.plist;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchStoryboardName = "";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.chris.pickupcodes;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		B70BFAED9452B281FBE6DE10 = {isa = XCConfigurationList; buildConfigurations = (334F7C4EB9A16718BE95AA75, 9E54625B130519BC1DA1AA0A); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		97C3CCC2320F36428F396148 = {isa = XCConfigurationList; buildConfigurations = (B44DEBB5BA58B0B2BC96A238, E945769BF746F4C1E963E847); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595;
+}

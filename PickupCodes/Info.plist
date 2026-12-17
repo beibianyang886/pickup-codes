@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>取件码</string>
+	<string>取件通</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

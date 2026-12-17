@@ -34,7 +34,7 @@ struct SplashView: View {
                 .opacity(appeared ? 1 : 0)
 
                 VStack(spacing: 8) {
-                    Text("取件码")
+                    Text("取件通")
                         .font(.system(size: 40, weight: .bold, design: .rounded))
                     Text("各平台取件码，一处集合")
                         .font(.subheadline)
@@ -55,6 +55,6 @@ struct SplashView: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("取件码，正在启动")
+        .accessibilityLabel("取件通，正在启动")
     }
 }

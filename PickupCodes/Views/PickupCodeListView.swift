@@ -87,16 +87,10 @@ struct PickupCodeListView: View {
             }
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(AppPalette.accent)
-                .frame(width: 44, height: 44)
-                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        // 玻璃加在 Menu 容器上（容器级 glassEffect circle），
-        // 不走 ButtonStyle，避免工具栏 Menu 吞掉玻璃只剩裸图标。
-        .glassCircle()
+        // 不自加玻璃：iOS 26 工具栏自动给 Menu 套玻璃圆并
+        // morph 展开菜单；自加 glassCircle 会与系统形变叠加鬼畜。
         .accessibilityLabel("更多操作")
     }
 
@@ -170,17 +164,10 @@ struct PickupCodeListView: View {
             }
             .navigationTitle(isSelecting ? "已选 \(selectedIDs.count) 项" : "取件码")
             .toolbar {
-                // 右上角只有一个圆形玻璃「…」按钮；隐藏工具栏共享
-                // 玻璃底，避免系统再套一层形成双层。
-                if #available(iOS 26, *) {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        actionsMenu
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                } else {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        actionsMenu
-                    }
+                // 右上角只有一个「…」菜单按钮，玻璃圆与 morph
+                // 展开全部交给 iOS 26 系统工具栏。
+                ToolbarItem(placement: .topBarTrailing) {
+                    actionsMenu
                 }
             }
             .confirmationDialog("删除 \(deleteTargetIDs.count) 条取件码？",

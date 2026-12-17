@@ -111,22 +111,28 @@ struct PickupCodeListView: View {
 
     /// 搜索（码/驿站/快递/平台/备注）+ 平台筛选后的集合
     private var filtered: [PickupCode] {
-        codes.filter { item in
+        // query 只算一次（旧版在 filter 闭包里逐条 trimming，
+        // 搜索输入每敲一字就对全表重复做无用功）
+        let query = searchText.trimmingCharacters(in: .whitespaces)
+        return codes.filter { item in
             if let platformFilter, item.platform != platformFilter {
                 return false
             }
-            let query = searchText.trimmingCharacters(in: .whitespaces)
             guard !query.isEmpty else { return true }
             return [item.code, item.station, item.carrier,
                     item.platform.rawValue, item.note]
                 .contains { $0.localizedCaseInsensitiveContains(query) }
         }
     }
-    private var filteredPending: [PickupCode] {
-        statusFilter == .done ? [] : filtered.filter { !$0.isPickedUp }
-    }
-    private var filteredDone: [PickupCode] {
-        statusFilter == .pending ? [] : filtered.filter { $0.isPickedUp }
+    /// 列表动画触发键：哈希代替 codes.map(\.uuid) 数组分配，
+    /// 每次渲染不再为动画值新建数组。
+    private var codesHash: Int {
+        var hasher = Hasher()
+        for item in codes {
+            hasher.combine(item.uuid)
+            hasher.combine(item.isPickedUp)
+        }
+        return hasher.finalize()
     }
     /// 待取按驿站分组：组内保持时间倒序，组按最新一条排序，
     /// 无驿站归「未标注」并放最后。
@@ -135,8 +141,8 @@ struct PickupCodeListView: View {
         let station: String
         let items: [PickupCode]
     }
-    private var pendingGroups: [StationGroup] {
-        let grouped = Dictionary(grouping: filteredPending) {
+    private func pendingGroups(from pendingItems: [PickupCode]) -> [StationGroup] {
+        let grouped = Dictionary(grouping: pendingItems) {
             $0.station.isEmpty ? "未标注" : $0.station
         }
         return grouped.map { StationGroup(station: $0.key, items: $0.value) }
@@ -159,7 +165,16 @@ struct PickupCodeListView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        // 派生集合每帧只算一次：旧版 body 里 filteredPending/
+        // filteredDone/pendingGroups/pending 被反复求值，
+        // 每次渲染把过滤+分组跑五六遍。
+        let filteredItems = filtered
+        let groups = statusFilter == .done ? []
+            : pendingGroups(from: filteredItems.filter { !$0.isPickedUp })
+        let doneItems = statusFilter == .pending ? []
+            : filteredItems.filter { $0.isPickedUp }
+        let hasPendingFiltered = !groups.isEmpty
+        return NavigationStack {
             ZStack {
                 AppBackground()
                 VStack(spacing: 0) {
@@ -204,7 +219,7 @@ struct PickupCodeListView: View {
                                 .listRowBackground(Color.clear)
                                 .listRowSeparator(.hidden)
                         }
-                    } else if filteredPending.isEmpty && filteredDone.isEmpty {
+                    } else if !hasPendingFiltered && doneItems.isEmpty {
                         Section {
                             VStack(spacing: 8) {
                                 Image(systemName: "magnifyingglass")
@@ -222,7 +237,7 @@ struct PickupCodeListView: View {
                     }
 
                     // 待取按驿站分组，去一趟同站一次取完
-                    ForEach(pendingGroups) { group in
+                    ForEach(groups) { group in
                         Section {
                             ForEach(group.items) { item in
                                 codeRow(item, leadingTitle: "已取",
@@ -242,10 +257,10 @@ struct PickupCodeListView: View {
                     }
 
                     // 已取归档：默认折叠，筛选/搜索时自动展开
-                    if !filteredDone.isEmpty {
+                    if !doneItems.isEmpty {
                         Section {
                             if doneExpanded || isFiltering {
-                                ForEach(filteredDone) { item in
+                                ForEach(doneItems) { item in
                                     codeRow(item, leadingTitle: "恢复",
                                             leadingIcon: "arrow.uturn.backward",
                                             leadingTint: AppPalette.accent) {
@@ -266,7 +281,7 @@ struct PickupCodeListView: View {
                             } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: "archivebox")
-                                    Text("已取件（\(filteredDone.count)）")
+                                    Text("已取件（\(doneItems.count)）")
                                     Image(systemName: (doneExpanded || isFiltering)
                                           ? "chevron.down" : "chevron.right")
                                         .font(.caption2.weight(.bold))
@@ -279,9 +294,8 @@ struct PickupCodeListView: View {
                     }
                 }
                 .scrollContentBackground(.hidden)
-                .animation(.pickupSpring, value: codes.map(\.uuid))
-                .animation(.pickupSpring, value: pending.count)
-                .animation(.pickupSpring, value: clipboardCandidates.map(\.code))
+                .animation(.pickupSpring, value: codesHash)
+                .animation(.pickupSpring, value: clipboardCandidates.count)
                 }
             }
             // 标题已移到页面内固定大标题（见上方固定栏），
@@ -315,10 +329,9 @@ struct PickupCodeListView: View {
             }
             .sensoryFeedbackCompat(.success, trigger: feedbackTrigger)
             .sensoryFeedbackCompat(.selection, trigger: selectionFeedback)
-            .animation(.pickupSpring, value: isSelecting)
-            .onChangeCompat(of: codes.map(\.uuid)) { ids in
+            .onChangeCompat(of: codesHash) { _ in
                 // 列表变化后剔除已不存在的勾选，避免计数虚高
-                selectedIDs.formIntersection(Set(ids))
+                selectedIDs.formIntersection(Set(codes.map(\.uuid)))
             }
             .onAppear(perform: checkClipboard)
             .onReceive(NotificationCenter.default.publisher(
@@ -608,15 +621,24 @@ struct PickupCodeListView: View {
             guard !AutoImport.isImported(fingerprint: fingerprint),
                   !AutoImport.isDismissed(fingerprint: fingerprint)
             else { return }
-            let parsed = PickupCodeParser.parseAll(text).filter { candidate in
-                !codes.contains {
-                    $0.code == candidate.code && $0.station == candidate.station
-                        && !$0.isPickedUp
+            // 解析（多轮正则）放后台队列，不阻塞回前台首帧；
+            // 去重比对用解析前的快照即可。
+            let existing = codes
+            DispatchQueue.global(qos: .userInitiated).async {
+                let parsed = PickupCodeParser.parseAll(text)
+                    .filter { candidate in
+                        !existing.contains {
+                            $0.code == candidate.code
+                                && $0.station == candidate.station
+                                && !$0.isPickedUp
+                        }
+                    }
+                DispatchQueue.main.async {
+                    withAnimation(.pickupSpring) {
+                        clipboardCandidates = parsed
+                        clipboardRawText = parsed.isEmpty ? "" : text
+                    }
                 }
-            }
-            withAnimation(.pickupSpring) {
-                clipboardCandidates = parsed
-                clipboardRawText = parsed.isEmpty ? "" : text
             }
         }
     }
@@ -690,6 +712,14 @@ struct PickupCodeListView: View {
 struct PickupCodeRow: View {
     let item: PickupCode
 
+    /// 静态格式化器复用，避免每行渲染新建 DateFormatter
+    private static let dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
     var body: some View {
         HStack(spacing: 12) {
             PlatformIconView(platform: item.platform,
@@ -719,7 +749,9 @@ struct PickupCodeRow: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .glassCard(cornerRadius: 18)
+            // 平台胶囊用实色徽底：旧版每行叠两层玻璃
+            // （卡片+胶囊），滚动时双倍实时采样
+            .background(AppPalette.badge, in: Capsule())
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
@@ -731,7 +763,7 @@ struct PickupCodeRow: View {
         var parts: [String] = []
         if !item.station.isEmpty { parts.append(item.station) }
         if !item.carrier.isEmpty { parts.append(item.carrier) }
-        parts.append(item.createdAt.formatted(date: .abbreviated, time: .shortened))
+        parts.append(Self.dateFormatter.string(from: item.createdAt))
         return parts.joined(separator: " · ")
     }
 }
@@ -767,7 +799,6 @@ struct PlatformIconView: View {
                             .strokeBorder(Color.primary.opacity(0.07),
                                           lineWidth: 0.5)
                     }
-                    .saturation(muted ? 0 : 0.92)
                     .opacity(muted ? 0.55 : 1)
             } else {
                 Image(systemName: platform.iconName)

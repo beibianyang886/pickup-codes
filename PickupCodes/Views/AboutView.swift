@@ -122,18 +122,25 @@ struct AboutView: View {
 
             Divider()
 
-            // GitHub 仓库：蓝色链接行
+            // 源码：灰色圆角方块 </> 图标 + 名称/副标题，跳 GitHub 仓库
             Button {
                 openURL(UpdateChecker.repoURL)
             } label: {
                 HStack(spacing: 14) {
                     Image(systemName: "chevron.left.forwardslash.chevron.right")
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(.primary)
-                        .frame(width: 28)
-                    Text("GitHub 仓库")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(Color.blue)
+                        .frame(width: 48, height: 48)
+                        .background(Color.gray.opacity(0.14),
+                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("源码")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Text("GitHub 开源项目")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
                     Spacer()
                     Image(systemName: "arrow.up.forward")
                         .font(.caption.weight(.semibold))
@@ -143,6 +150,7 @@ struct AboutView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressableScaleButtonStyle())
+            .accessibilityLabel("源码，GitHub 开源项目")
 
             Divider()
 
@@ -504,9 +512,9 @@ struct AboutView: View {
             statusMessage = "已是最新版（\(tag)）。"
         case .privateOrNotFound:
             // 私有仓库未登录返回 404，属预期情况
-            statusMessage = "仓库是私有的，未登录检测不到最新版。点「GitHub 仓库」登录后到 Releases 页查看。"
+            statusMessage = "仓库是私有的，未登录检测不到最新版。点「源码」登录后到 Releases 页查看。"
         case .failed:
-            statusMessage = "检测失败（网络问题）。仓库是私有的，也可点「GitHub 仓库」登录后到 Releases 页查看。"
+            statusMessage = "检测失败（网络问题）。仓库是私有的，也可点「源码」登录后到 Releases 页查看。"
         }
     }
 }

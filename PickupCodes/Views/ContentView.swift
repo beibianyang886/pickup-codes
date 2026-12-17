@@ -4,6 +4,7 @@ struct ContentView: View {
     @EnvironmentObject private var store: PickupStore
     /// 观察主题强调色：改色后根视图重渲染，全 App 即时跟随
     @ObservedObject private var theme = ThemeStore.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     private var codes: [PickupCode] { store.codes }
 
@@ -44,11 +45,22 @@ struct ContentView: View {
                 .tag(3)
         }
         .tint(AppPalette.accent)
+        .alert("本机存储提醒", isPresented: Binding(
+            get: { store.storageWarning != nil },
+            set: { if !$0 { store.storageWarning = nil } }
+        )) {
+            if store.revision > 0 {
+                Button("重试保存") { store.retrySave() }
+            }
+            Button("知道了", role: .cancel) {}
+        } message: {
+            Text(store.storageWarning ?? "")
+        }
         .sensoryFeedbackCompat(.selection, trigger: selection)
         .sensoryFeedbackCompat(.success, trigger: importFeedback)
         // 快捷指令自动化经 pickupcodes://import?text=... 送入短信，自动解析入库
         .onOpenURL { url in
-            handleImportURL(url)
+            Task { await handleImportURL(url) }
         }
         .overlay(alignment: .top) {
             if !importToast.isEmpty {
@@ -66,15 +78,16 @@ struct ContentView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(.pickupSpring, value: importToast)
+        .animation(reduceMotion ? nil : .pickupSpring, value: importToast)
         .overlay {
-            if showingSplash {
+            if showingSplash && !reduceMotion {
                 SplashView { dismissSplash() }
                     .transition(.opacity.combined(with: .scale(scale: 1.04)))
                     .zIndex(1)
             }
         }
         .task {
+            guard !reduceMotion else { showingSplash = false; return }
             // 开屏约 1.2 秒后平滑过渡到首页（点按可提前跳过）
             try? await Task.sleep(for: .seconds(1.2))
             dismissSplash()
@@ -98,35 +111,18 @@ struct ContentView: View {
             if !Onboarding.hasSeen { showingOnboarding = true }
         }
         // 数据变化统一同步：超时提醒重排 + 小组件快照 + 灵动岛。
-        // 签名覆盖增删、标记已取/恢复、驿站变更，覆盖所有入口。
-        .onChangeCompat(of: codesSignature) { _ in
+        .onChangeCompat(of: store.revision) { _ in
             ReminderService.sync(codes: codes)
         }
         .task {
-            ReminderService.requestAuthorizationIfNeeded()
             ReminderService.sync(codes: codes)
         }
-        // 每次回到前台都重写小组件快照并刷新：
-        // 签名安装后首次打开、小组件先添加后开 App 等场景都兜底
+        // 回前台重新核对灵动岛和提醒，即使没有增删取件码。
         .onChangeCompat(of: scenePhase) { phase in
             if phase == .active {
                 ReminderService.sync(codes: codes)
             }
         }
-    }
-
-    /// 数据签名用哈希：旧版每次渲染拼整表字符串，
-    /// 切 Tab/改主题都白拼一遍。
-    private var codesSignature: Int {
-        var hasher = Hasher()
-        for item in codes {
-            hasher.combine(item.uuid)
-            hasher.combine(item.code)
-            hasher.combine(item.station)
-            hasher.combine(item.isPickedUp)
-            hasher.combine(item.createdAt)
-        }
-        return hasher.finalize()
     }
 
     private func checkForUpdateOnLaunch() async {
@@ -146,8 +142,13 @@ struct ContentView: View {
         }
     }
 
-    private func handleImportURL(_ url: URL) {
-        guard let result = AutoImport.parseImportURL(url) else { return }
+    @MainActor
+    private func handleImportURL(_ url: URL) async {
+        let parsedURL = await Task.detached(priority: .userInitiated) {
+            AutoImport.parseImportURL(url)
+        }.value
+        guard let result = parsedURL else { return }
+        showingSplash = false
         selection = 0
         guard !result.parsed.isEmpty else {
             showToast("没识别到取件码")
@@ -159,10 +160,8 @@ struct ContentView: View {
             AutoImport.markImported(
                 fingerprint: AutoImport.fingerprint(of: result.rawText))
         }
-        importFeedback += 1
-        showToast(inserted > 0
-            ? "已导入取件码 \(result.parsed.map(\.code).joined(separator: "、"))"
-            : "取件码已在列表中")
+        if inserted > 0 { importFeedback += 1 }
+        showToast(inserted > 0 ? "已导入 \(inserted) 个取件码" : "取件码已在列表中")
     }
 
     private func showToast(_ message: String) {

@@ -11,6 +11,9 @@ struct PickupCodeDetailView: View {
     private var item: PickupCode {
         store.item(id: initialItem.uuid) ?? initialItem
     }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var confirmDelete = false
     @State private var copied = false
     @State private var appeared = false
     @State private var copyFeedback = 0
@@ -34,7 +37,20 @@ struct PickupCodeDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sensoryFeedbackCompat(.success, trigger: copyFeedback)
         .sensoryFeedbackCompat(.impactMedium, trigger: actionFeedback)
+        .confirmationDialog("删除取件码 \(item.code)？", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("删除", role: .destructive) {
+                store.delete(id: item.uuid)
+                dismiss()
+            }
+            Button("取消", role: .cancel) {}
+        }
+        .task(id: copyFeedback) {
+            guard copied else { return }
+            do { try await Task.sleep(for: .seconds(1.6)) } catch { return }
+            withAnimation(reduceMotion ? nil : .pickupSpring) { copied = false }
+        }
         .onAppear {
+            if reduceMotion { appeared = true; return }
             withAnimation(.spring(response: 0.55, dampingFraction: 0.72)) {
                 appeared = true
             }
@@ -58,12 +74,14 @@ struct PickupCodeDetailView: View {
                 .font(.system(size: 56, weight: .bold, design: .monospaced))
                 .minimumScaleFactor(0.4)
                 .lineLimit(1)
-                .foregroundStyle(item.isPickedUp ? .gray : .primary)
+                .foregroundStyle(item.isPickedUp ? Color.gray : Color.primary)
                 .strikethrough(item.isPickedUp)
                 .contentTransition(.numericText())
+                .privacySensitive()
             if !item.station.isEmpty {
                 Text(item.station)
-                    .font(.title3)
+                    .font(.title3.weight(.medium))
+                    .multilineTextAlignment(.center)
             }
             if !item.carrier.isEmpty {
                 Text(item.carrier)
@@ -86,19 +104,17 @@ struct PickupCodeDetailView: View {
         .scaleEffect(appeared ? 1 : 0.88)
         .opacity(appeared ? 1 : 0)
         .offset(y: appeared ? 0 : 28)
-        .animation(.pickupSpring, value: item.isPickedUp)
+        .animation(reduceMotion ? nil : .pickupSpring, value: item.isPickedUp)
     }
 
     private var actionButtons: some View {
-        HStack(spacing: 12) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             Button {
                 UIPasteboard.general.string = item.code
-                withAnimation(.pickupSpring) { copied = true }
+                withAnimation(reduceMotion ? nil : .pickupSpring) { copied = true }
                 copyFeedback += 1
-                Task {
-                    try? await Task.sleep(for: .seconds(1.6))
-                    withAnimation(.pickupSpring) { copied = false }
-                }
             } label: {
                 Label(copied ? "已复制" : "复制取件码",
                       systemImage: copied ? "checkmark" : "doc.on.doc")
@@ -109,7 +125,7 @@ struct PickupCodeDetailView: View {
             .glassButton(tint: AppPalette.accent)
 
             Button {
-                withAnimation(.pickupSpring) {
+                withAnimation(reduceMotion ? nil : .pickupSpring) {
                     store.togglePickedUp(id: item.uuid)
                 }
                 actionFeedback += 1
@@ -124,7 +140,7 @@ struct PickupCodeDetailView: View {
         }
         .opacity(appeared ? 1 : 0)
         .offset(y: appeared ? 0 : 20)
-        .animation(.spring(response: 0.5, dampingFraction: 0.8).delay(0.08),
+        .animation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.8).delay(0.08),
                    value: appeared)
     }
 
@@ -143,6 +159,7 @@ struct PickupCodeDetailView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Text(item.rawText)
+                        .privacySensitive()
                         .font(.footnote)
                         .textSelection(.enabled)
                 }
@@ -153,15 +170,13 @@ struct PickupCodeDetailView: View {
         .glassCard(cornerRadius: 20)
         .opacity(appeared ? 1 : 0)
         .offset(y: appeared ? 0 : 20)
-        .animation(.spring(response: 0.5, dampingFraction: 0.8).delay(0.16),
+        .animation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.8).delay(0.16),
                    value: appeared)
     }
 
     private var deleteButton: some View {
         Button(role: .destructive) {
-            actionFeedback += 1
-            store.delete(id: item.uuid)
-            dismiss()
+            confirmDelete = true
         } label: {
             Label("删除这条取件码", systemImage: "trash")
                 .padding(.horizontal, 8)

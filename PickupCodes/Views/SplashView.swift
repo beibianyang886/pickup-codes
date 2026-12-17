@@ -57,7 +57,7 @@ struct SplashView: View {
                 withAnimation(.spring(response: 0.62, dampingFraction: 0.72)) {
                     appeared = true
                 }
-                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                withAnimation(.easeInOut(duration: 0.65)) {
                     badgePulse = true
                 }
             }

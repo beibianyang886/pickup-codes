@@ -14,6 +14,11 @@ struct AddPickupCodeView: View {
     @State private var note = ""
     @State private var parseMessage = ""
     @State private var parseFeedback = 0
+    @State private var parsedText: String?
+    @State private var candidates: [ParsedPickup] = []
+    @State private var isParsing = false
+    @State private var isSaving = false
+    @State private var suggestedNote = ""
 
     var body: some View {
         NavigationStack {
@@ -29,14 +34,46 @@ struct AddPickupCodeView: View {
                             }
                         }
                         Spacer()
+                        if isParsing { ProgressView() }
                         Button("解析") { parseSMS() }
                             .glassButton(prominent: true, tint: AppPalette.accent)
                             .disabled(smsText.isEmpty)
                     }
-                    if !parseMessage.isEmpty {
+                    .disabled(isParsing)
+                    .buttonStyle(.borderless)
+                    if parsedText == smsText && !parseMessage.isEmpty {
                         Text(parseMessage)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                    }
+                }
+
+                if parsedText == smsText && candidates.count > 1 {
+                    Section("选择一条填入下方表单") {
+                        ForEach(candidates) { candidate in
+                            Button {
+                                apply(candidate)
+                            } label: {
+                                HStack {
+                                    PlatformIconView(platform: candidate.platform, station: candidate.station, size: 32)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(candidate.code)
+                                            .font(.system(.headline, design: .monospaced))
+                                            .foregroundStyle(.primary)
+                                        Text(candidate.station.isEmpty ? candidate.platform.rawValue : candidate.station)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if candidate.code == code && candidate.station == station {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundStyle(AppPalette.accent)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
 
@@ -54,6 +91,8 @@ struct AddPickupCodeView: View {
                     TextField("备注（可选）", text: $note)
                 }
             }
+            .disabled(isSaving)
+            .scrollDismissesKeyboard(.interactively)
             .scrollContentBackground(.hidden)
             .background(AppBackground())
             .navigationTitle("添加取件码")
@@ -62,44 +101,69 @@ struct AddPickupCodeView: View {
             .animation(.pickupSpring, value: parseMessage)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    Button("取消") { dismiss() }.disabled(isSaving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") { save() }
                         .glassButton(prominent: true, tint: AppPalette.accent)
-                        .disabled(code.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(isParsing || isSaving || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }
     }
 
     private func parseSMS() {
-        guard let parsed = PickupCodeParser.parse(smsText) else {
-            parseMessage = "没识别到取件码，请手动填写下面信息"
-            return
+        let source = smsText
+        isParsing = true
+        Task { @MainActor in
+            defer { isParsing = false }
+            let results = await Task.detached(priority: .userInitiated) {
+                PickupCodeParser.parseAll(source)
+            }.value
+            guard source == smsText else { return }
+            parsedText = source
+            candidates = results
+            guard let first = results.first else {
+                parseMessage = "没识别到取件码，请手动填写下面信息"
+                return
+            }
+            apply(first)
         }
+    }
+
+    private func apply(_ parsed: ParsedPickup) {
         code = parsed.code
         station = parsed.station
         carrier = parsed.carrier
         platform = parsed.platform
-        if note.isEmpty { note = parsed.note }
+        if note.isEmpty || note == suggestedNote { note = parsed.note }
+        suggestedNote = parsed.note
         parseFeedback += 1
-        parseMessage = "已解析：取件码 \(parsed.code)" +
-            (parsed.station.isEmpty ? "" : "，网点 \(parsed.station)") +
-            (parsed.carrier.isEmpty ? "" : "，\(parsed.carrier)")
+        parseMessage = candidates.count > 1
+            ? "识别到 \(candidates.count) 个取件码，保存时只添加选中的一条"
+            : "已填入取件码 \(parsed.code)，请核对后保存"
     }
 
     private func save() {
-        // 原文只存该码所属那一段：粘贴框里是多条短信整块时，
-        // 按码匹配分段原文；匹配不到且是多条时留空，不存整块。
-        let trimmedCode = code.trimmingCharacters(in: .whitespaces)
-        let parsedAll = PickupCodeParser.parseAll(smsText)
-        let ownRawText = parsedAll.first {
-            $0.code.caseInsensitiveCompare(trimmedCode) == .orderedSame
-        }?.rawText ?? (parsedAll.count <= 1 ? smsText : "")
+        guard !isSaving else { return }
+        isSaving = true
+        let source = smsText
+        let cached = parsedText == source ? candidates : nil
+        let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedStation = station.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task { @MainActor in
+            let raw = await Task.detached(priority: .userInitiated) {
+                PickupCodeParser.rawText(for: trimmedCode, station: trimmedStation, in: source,
+                                         parsed: cached ?? PickupCodeParser.parseAll(source))
+            }.value
+            saveRecord(trimmedCode, station: trimmedStation, rawText: raw)
+        }
+    }
+
+    private func saveRecord(_ trimmedCode: String, station trimmedStation: String, rawText ownRawText: String) {
         let item = PickupCode(
             code: trimmedCode,
-            station: station.trimmingCharacters(in: .whitespaces),
+            station: trimmedStation,
             carrier: carrier.trimmingCharacters(in: .whitespaces),
             platform: platform,
             note: note.trimmingCharacters(in: .whitespaces),

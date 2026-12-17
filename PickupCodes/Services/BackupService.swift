@@ -1,6 +1,4 @@
 import Foundation
-import UniformTypeIdentifiers
-import SwiftUI
 
 /// 数据备份：全部取件码导出 / 导入 JSON。
 /// 导出走 fileExporter（用户选保存位置，可存文件 App / iCloud），
@@ -56,34 +54,39 @@ enum BackupService {
         return "取件通备份-\(formatter.string(from: Date()))"
     }
 
-    /// 导入合并：返回 (新增, 跳过)；解析失败返回 nil。
-    static func importData(_ data: Data,
-                           into store: PickupStore) -> (added: Int, skipped: Int)? {
-        let existing = store.codes
+    private struct Key: Hashable {
+        let code: String
+        let station: String
+        // 与导出时的 ISO 8601 秒级精度一致。
+        let second: Int64
+
+        init(_ code: String, _ station: String, _ createdAt: Date) {
+            self.code = code
+            self.station = station
+            second = Int64(createdAt.timeIntervalSince1970.rounded(.down))
+        }
+    }
+
+    static func decode(_ data: Data) -> BackupFile? {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard let backup = try? decoder.decode(BackupFile.self, from: data)
-        else { return nil }
+        guard let backup = try? decoder.decode(BackupFile.self, from: data),
+              backup.app == "取件通", backup.version == 1 else { return nil }
+        return backup
+    }
 
-        var knownUUIDs = Set(existing.map { $0.uuid.uuidString })
-        var knownKeys = Set(existing.map {
-            "\($0.code)|\($0.station)|\($0.createdAt.timeIntervalSince1970)"
-        })
-        var added = 0
-        var skipped = 0
+    static func newRecords(from backup: BackupFile, existing: [PickupCode]) -> [PickupCode] {
+        var knownUUIDs = Set(existing.map(\.uuid))
+        var knownKeys = Set(existing.map { Key($0.code, $0.station, $0.createdAt) })
         var newItems: [PickupCode] = []
         for item in backup.items {
-            let key = "\(item.code)|\(item.station)"
-                + "|\(item.createdAt.timeIntervalSince1970)"
-            guard !knownUUIDs.contains(item.uuid), !knownKeys.contains(key)
-            else {
-                skipped += 1
-                continue
-            }
-            knownUUIDs.insert(item.uuid)
-            knownKeys.insert(key)
+            let key = Key(item.code, item.station, item.createdAt)
+            guard let uuid = UUID(uuidString: item.uuid), !knownUUIDs.contains(uuid),
+                  !item.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  knownKeys.insert(key).inserted else { continue }
+            knownUUIDs.insert(uuid)
             let record = PickupCode(
-                uuid: UUID(uuidString: item.uuid) ?? UUID(),
+                uuid: uuid,
                 code: item.code,
                 station: item.station,
                 carrier: item.carrier,
@@ -94,25 +97,7 @@ enum BackupService {
                 note: item.note,
                 rawText: item.rawText)
             newItems.append(record)
-            added += 1
         }
-        store.insert(contentsOf: newItems)
-        return (added, skipped)
-    }
-}
-
-/// fileExporter 用的 JSON 文档包装。
-struct BackupDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.json] }
-    var data: Data
-
-    init(data: Data) { self.data = data }
-
-    init(configuration: ReadConfiguration) throws {
-        data = configuration.file.regularFileContents ?? Data()
-    }
-
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
+        return newItems
     }
 }

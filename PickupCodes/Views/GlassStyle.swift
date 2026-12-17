@@ -186,9 +186,11 @@ extension View {
 /// 按压形变按钮样式：按下轻微缩小 + 弹性回弹，
 /// 与 iOS 26 glassEffect(.interactive()) 的高光跟随叠加使用。
 struct PressableScaleButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1.0)
             // 不用 brightness 离屏滤镜（按压瞬间掉帧）
             .animation(isLegacyIOS16
                            ? .easeOut(duration: 0.15)

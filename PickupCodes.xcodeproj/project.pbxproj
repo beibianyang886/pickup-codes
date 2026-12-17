@@ -6,6 +6,8 @@
 	objects = {
 		C45CA831C12FCE12545A21AE /* PickupCodesApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAEC28D91DE09A278CACFA1B /* PickupCodesApp.swift */; };
 		051F7CD966ED4956C9E6D108 /* PickupCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA2EF7AB4EC8D404250C03C4 /* PickupCode.swift */; };
+		2A2C7D40EF4B477D836ABBE4 /* PickupPlatform.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F84EBFAED864FC5B8A14AEC /* PickupPlatform.swift */; };
+		9E9E0128624C4C6AB539AC76 /* PickupRecords.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5BECB5224F44323A1978AC0 /* PickupRecords.swift */; };
 		10464D52B8CBA05EAB701502 /* PickupCodeParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = D26BEC2B141FEDB969A8EF91 /* PickupCodeParser.swift */; };
 		F148A5CC1968FA146A17967F /* PlatformJump.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37FD3B4C574C7A69164762B3 /* PlatformJump.swift */; };
 		9A4D2C699351CD1A06E0791E /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0832C030BBF1D3BFD95FF509 /* ContentView.swift */; };
@@ -31,6 +33,8 @@
 		F1B2C3D4E5F60718293A4B01 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = F1B2C3D4E5F60718293A4B02 /* libsqlite3.tbd */; };
 		DAEC28D91DE09A278CACFA1B /* PickupCodesApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/PickupCodesApp.swift; sourceTree = "<group>"; };
 		FA2EF7AB4EC8D404250C03C4 /* PickupCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Models/PickupCode.swift; sourceTree = "<group>"; };
+		0F84EBFAED864FC5B8A14AEC /* PickupPlatform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Models/PickupPlatform.swift; sourceTree = "<group>"; };
+		F5BECB5224F44323A1978AC0 /* PickupRecords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Models/PickupRecords.swift; sourceTree = "<group>"; };
 		D26BEC2B141FEDB969A8EF91 /* PickupCodeParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Services/PickupCodeParser.swift; sourceTree = "<group>"; };
 		37FD3B4C574C7A69164762B3 /* PlatformJump.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Services/PlatformJump.swift; sourceTree = "<group>"; };
 		0832C030BBF1D3BFD95FF509 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Views/ContentView.swift; sourceTree = "<group>"; };
@@ -62,6 +66,8 @@
 			children = (
 				DAEC28D91DE09A278CACFA1B /* PickupCodesApp.swift */,
 				FA2EF7AB4EC8D404250C03C4 /* PickupCode.swift */,
+				0F84EBFAED864FC5B8A14AEC /* PickupPlatform.swift */,
+				F5BECB5224F44323A1978AC0 /* PickupRecords.swift */,
 				D26BEC2B141FEDB969A8EF91 /* PickupCodeParser.swift */,
 				37FD3B4C574C7A69164762B3 /* PlatformJump.swift */,
 				0832C030BBF1D3BFD95FF509 /* ContentView.swift */,
@@ -113,6 +119,8 @@
 			files = (
 				C45CA831C12FCE12545A21AE /* PickupCodesApp.swift in Sources */,
 				051F7CD966ED4956C9E6D108 /* PickupCode.swift in Sources */,
+				2A2C7D40EF4B477D836ABBE4 /* PickupPlatform.swift in Sources */,
+				9E9E0128624C4C6AB539AC76 /* PickupRecords.swift in Sources */,
 				10464D52B8CBA05EAB701502 /* PickupCodeParser.swift in Sources */,
 				F148A5CC1968FA146A17967F /* PlatformJump.swift in Sources */,
 				9A4D2C699351CD1A06E0791E /* ContentView.swift in Sources */,

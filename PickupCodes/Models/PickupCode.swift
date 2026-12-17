@@ -3,17 +3,7 @@ import Foundation
 import SQLite3
 import SwiftUI
 
-/// 取件码来源平台
-enum PickupPlatform: String, Codable, CaseIterable, Identifiable {
-    case pinduoduo = "拼多多"
-    case taobao = "淘宝/菜鸟"
-    case jd = "京东"
-    case douyin = "抖音"
-    case sms = "短信"
-    case other = "其他"
-
-    var id: String { rawValue }
-
+extension PickupPlatform {
     /// 平台点缀色：只用于小标签 / 小图标，饱和度已降低，
     /// 不再作为整张卡片的玻璃 tint。
     var tintColor: Color {
@@ -51,74 +41,6 @@ enum PickupPlatform: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// 一条取件码记录（值类型，Codable 文件存储，iOS 16 可用）。
-struct PickupCode: Codable, Identifiable, Equatable, Hashable {
-    /// 稳定标识：超时提醒通知 ID、备份去重、小组件快照、多选集合共用。
-    var uuid: UUID = UUID()
-    var id: UUID { uuid }
-    /// 取件码本身，如 "8-2-3456"、"123456"
-    var code: String
-    /// 驿站 / 网点 / 快递柜名称
-    var station: String
-    /// 快递公司，如 "中通"、"顺丰"
-    var carrier: String
-    /// 平台来源（存 rawValue）
-    var platformRaw: String
-    /// 添加时间
-    var createdAt: Date
-    /// 是否已取件
-    var isPickedUp: Bool
-    /// 已取件时间
-    var pickedUpAt: Date?
-    /// 备注（如商品名、尾号）
-    var note: String
-    /// 原始短信全文（解析添加时保留，方便核对）
-    var rawText: String
-
-    var platform: PickupPlatform {
-        get { PickupPlatform(rawValue: platformRaw) ?? .other }
-        set { platformRaw = newValue.rawValue }
-    }
-
-    init(uuid: UUID = UUID(),
-         code: String,
-         station: String = "",
-         carrier: String = "",
-         platform: PickupPlatform = .other,
-         createdAt: Date = Date(),
-         isPickedUp: Bool = false,
-         pickedUpAt: Date? = nil,
-         note: String = "",
-         rawText: String = "") {
-        self.uuid = uuid
-        self.code = code
-        self.station = station
-        self.carrier = carrier
-        self.platformRaw = platform.rawValue
-        self.createdAt = createdAt
-        self.isPickedUp = isPickedUp
-        self.pickedUpAt = pickedUpAt
-        self.note = note
-        self.rawText = rawText
-    }
-
-    // 容错解码：旧备份 / 未来字段缺失时给默认值，不整批失败。
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        uuid = try c.decodeIfPresent(UUID.self, forKey: .uuid) ?? UUID()
-        code = try c.decodeIfPresent(String.self, forKey: .code) ?? ""
-        station = try c.decodeIfPresent(String.self, forKey: .station) ?? ""
-        carrier = try c.decodeIfPresent(String.self, forKey: .carrier) ?? ""
-        platformRaw = try c.decodeIfPresent(String.self, forKey: .platformRaw)
-            ?? PickupPlatform.other.rawValue
-        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
-        isPickedUp = try c.decodeIfPresent(Bool.self, forKey: .isPickedUp) ?? false
-        pickedUpAt = try c.decodeIfPresent(Date.self, forKey: .pickedUpAt)
-        note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
-        rawText = try c.decodeIfPresent(String.self, forKey: .rawText) ?? ""
-    }
-}
-
 /// 取件码数据层（替代 SwiftData，iOS 16 起可用）：
 /// Codable JSON 文件存 Application Support，ObservableObject 发布变化，
 /// 所有增删改都经 Store 方法落盘（原子写），视图只读 `codes`。
@@ -128,7 +50,12 @@ struct PickupCode: Codable, Identifiable, Equatable, Hashable {
 /// 读不到（表结构不符/文件损坏）则从空列表开始，用户可用关于页
 /// 备份导入兜底。迁移失败时不写空文件，避免把可重试状态盖掉。
 final class PickupStore: ObservableObject {
-    @Published private(set) var codes: [PickupCode] = []
+    @Published private(set) var codes: [PickupCode] = [] {
+        didSet { revision &+= 1 }
+    }
+    private(set) var revision = 0
+    @Published var storageWarning: String?
+    private var mustPreserveOriginal = false
 
     private let fileURL: URL
     /// 落盘串行队列：编码+原子写不阻塞主线程（增删/标记瞬间不卡）
@@ -155,14 +82,13 @@ final class PickupStore: ObservableObject {
     // MARK: - 增删改（统一落盘）
 
     func insert(_ item: PickupCode) {
-        codes.append(item)
-        sortAndSave()
+        insert(contentsOf: [item])
     }
 
     func insert(contentsOf items: [PickupCode]) {
         guard !items.isEmpty else { return }
-        codes.append(contentsOf: items)
-        sortAndSave()
+        codes = (codes + items).sorted { $0.createdAt > $1.createdAt }
+        save()
     }
 
     func delete(id: UUID) {
@@ -198,49 +124,69 @@ final class PickupStore: ObservableObject {
 
     /// 批量标记已取（只动待取件）。
     func markPickedUp(ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
         let now = Date()
-        for index in codes.indices
-        where ids.contains(codes[index].uuid) && !codes[index].isPickedUp {
-            codes[index].isPickedUp = true
-            codes[index].pickedUpAt = now
+        var updated = codes
+        var changed = false
+        for index in updated.indices
+        where ids.contains(updated[index].uuid) && !updated[index].isPickedUp {
+            updated[index].isPickedUp = true
+            updated[index].pickedUpAt = now
+            changed = true
         }
+        guard changed else { return }
+        codes = updated
         save()
-    }
-
-    func markAllPickedUp() {
-        markPickedUp(ids: Set(codes.map(\.uuid)))
     }
 
     // MARK: - 持久化
 
-    private func sortAndSave() {
-        codes.sort { $0.createdAt > $1.createdAt }
+    func retrySave() {
         save()
     }
 
     private func save() {
+        // 读取失败时，只有确认已另存原文件才允许写新数据。
+        if mustPreserveOriginal {
+            do {
+                let backup = fileURL.deletingLastPathComponent()
+                    .appendingPathComponent("codes-recovery-\(UUID().uuidString).json")
+                try FileManager.default.copyItem(at: fileURL, to: backup)
+                mustPreserveOriginal = false
+            } catch {
+                storageWarning = "无法保留原文件，本次更改暂未保存。请检查设备存储空间，解锁后重试。"
+                return
+            }
+        }
         let snapshot = codes
         let url = fileURL
         saveQueue.async {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.sortedKeys]
-            guard let data = try? encoder.encode(snapshot) else { return }
-            try? data.write(to: url, options: [.atomic])
+            do {
+                let data = try encoder.encode(snapshot)
+                try data.write(to: url, options: [.atomic])
+            } catch {
+                DispatchQueue.main.async { [weak self] in
+                    self?.storageWarning = "取件码未能保存，请检查设备存储空间后重试。"
+                }
+            }
         }
     }
 
     private func load() {
-        if let data = try? Data(contentsOf: fileURL) {
+        do {
+            let data = try Data(contentsOf: fileURL)
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            if let decoded = try? decoder.decode([PickupCode].self,
-                                                  from: data) {
-                codes = decoded.sorted { $0.createdAt > $1.createdAt }
-                return
-            }
-            // 新文件损坏：保留原文件不覆盖，从空开始，备份导入兜底。
-            codes = []
+            let decoded = try decoder.decode([PickupCode].self, from: data)
+            codes = decoded.sorted { $0.createdAt > $1.createdAt }
+            return
+        } catch CocoaError.fileReadNoSuchFile {
+            // 只有文件不存在才尝试迁移，避免因读取失败而覆盖已有文件。
+        } catch {
+            mustPreserveOriginal = true
+            storageWarning = "无法读取原取件码文件，当前显示空列表。可在关于页导入备份。写入新数据前会先保留原文件。"
             return
         }
         // 首次启动（或升级自 SwiftData 版）：尝试迁移旧库。

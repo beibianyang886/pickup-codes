@@ -1,0 +1,71 @@
+import Foundation
+
+@main
+enum PickupCodeParserTests {
+    static func main() {
+        var failures = 0
+        var checks = 0
+        func check(_ name: String, _ condition: Bool) {
+            checks += 1
+            if !condition {
+                print("失败：\(name)")
+                failures += 1
+            }
+        }
+
+        let first = "【菜鸟驿站】您的中通包裹已到，取件码123456。"
+        let second = "【多多驿站】您的圆通包裹已到，取件码123456。"
+        let sameCode = PickupCodeParser.parseAll(first + "\n" + second)
+        check("同码不同站分别保留", sameCode.map(\.station) == ["菜鸟驿站", "多多驿站"])
+        check("平台按短信识别", sameCode.map(\.platform) == [.taobao, .pinduoduo])
+        check("快递公司按短信识别", sameCode.map(\.carrier) == ["中通", "圆通"])
+        check("原文按短信保存", sameCode.map(\.rawText) == [first, second])
+        check("手动指定第二个驿站", PickupCodeParser.rawText(for: "123456", station: "多多驿站", in: first + second) == second)
+        check("同码且驿站不明时原文留空", PickupCodeParser.rawText(for: "123456", station: "", in: first + second).isEmpty)
+        check("单码编辑驿站后保留原文", PickupCodeParser.rawText(for: "123456", station: "东门", in: first) == first)
+        check("重复短信只保留第一条原文", PickupCodeParser.parseAll(first + first).map(\.rawText) == [first])
+        let greetings = "您的包裹已到东门菜鸟驿站，取件码8888。您的包裹已到西门妈妈驿站，取件码8888。"
+        check("无抬头同码不同站", PickupCodeParser.parseAll(greetings).map(\.station) == ["东门菜鸟驿站", "西门妈妈驿站"])
+        let carriers = "中通包裹已到东门菜鸟驿站，取件码8888。韵达包裹已到西门妈妈驿站，取件码8888。"
+        check("快递公司开头同码不同站", PickupCodeParser.parseAll(carriers).map(\.station) == ["东门菜鸟驿站", "西门妈妈驿站"])
+
+        let verification = "【测试银行】您的验证码为\"654321\"，请勿透露。"
+        check("验证码不借用邻近短信的取件上下文", PickupCodeParser.parseAll(first + verification).map(\.code) == ["123456"])
+        let delivery = "您的快递已到，取件码5555。"
+        let login = "您的验证码为「123456」。"
+        check("无抬头验证码在后", PickupCodeParser.parseAll(delivery + login).map(\.rawText) == [delivery])
+        check("无抬头验证码在前", PickupCodeParser.parseAll(login + delivery).map(\.rawText) == [delivery])
+        check("无取件码的抬头不串入原文", PickupCodeParser.parseAll("【天气】今日晴。" + first).map(\.rawText) == [first])
+        check("一条短信重复提及同一码", PickupCodeParser.parseAll(first + "请凭123456取件。").count == 1)
+        check("方括号里的货架码不是抬头", PickupCodeParser.parse("【菜鸟驿站】请凭【8-2-3456】取件")?.station == "菜鸟驿站")
+        let branch = "【菜鸟驿站】您的快递已到【东门店】，取件码123456。"
+        check("正文店名保留原抬头", PickupCodeParser.parse(branch)?.rawText == branch)
+        check("方括号里的取件码标签不是抬头", PickupCodeParser.parse("【菜鸟驿站】【取件码】8-2-3456")?.station == "菜鸟驿站")
+        check("全角货架码", PickupCodeParser.parse("取件码：８-２-３４５６")?.code == "8-2-3456")
+        let fullWidth = "📦 快递已到，货架号ａ－３－５６７８。"
+        check("全角字母数字连字符", PickupCodeParser.parse(fullWidth)?.code == "A-3-5678")
+        check("全角原文保留", PickupCodeParser.parse(fullWidth)?.rawText == fullWidth)
+        check("引号柜码", PickupCodeParser.parse("丰巢柜取件请使用「１２３４５６」")?.code == "123456")
+        check("字母货架码", PickupCodeParser.parse("快递已到，请凭a-3-5678取件")?.code == "A-3-5678")
+        check("多行单条保留换行", PickupCodeParser.parse("【丰巢】\n开柜码567890")?.rawText == "【丰巢】\n开柜码567890")
+        check("无抬头多条按顺序返回", PickupCodeParser.parseAll("取件码123456。取件码876543。").map(\.code) == ["123456", "876543"])
+        for (text, expected) in [
+            ("【菜鸟驿站】取件码为【051627】请及时取件", "051627"),
+            ("【丰巢】开柜码：“２１３５９６”", "213596"),
+            ("【取件码】ab1234", "AB1234"),
+            ("您的快递已到，提货码 (A33B5)", "A33B5"),
+            ("取件码：２０９９１３４５", "20991345"),
+            ("【中通】请凭【552011】取件", "552011")
+        ] {
+            check("取件格式 \(text)", PickupCodeParser.parse(text)?.code == expected)
+        }
+        for text in ["快递客服热线400-123-4567", "取件码：138-0013-8000",
+                     "取件码2026-11-18", "取件码ABC123456789ABCDEZZ",
+                     "【快递助手】您的登录验证码为「234567」", "取件码9---9",
+                     "", verification, "取件码13800138000", "取件码20261218", "运单号1234567890123"] {
+            check("忽略非取件码 \(text)", PickupCodeParser.parseAll(text).isEmpty)
+        }
+        print("\(checks - failures)/\(checks) 项检查通过")
+        if failures > 0 { exit(1) }
+    }
+}

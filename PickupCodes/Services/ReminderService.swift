@@ -11,29 +11,18 @@ import WidgetKit
 ///
 /// 提醒规则：待取件码添加满 24 小时推一次、满 48 小时再推一次；
 /// 已取 / 删除后对应通知在下一次 sync 时被清掉。
-/// 通知标识带取件码 uuid，重排时先清本 App 的旧提醒再按现状重建，
-/// 触发时间是绝对时间，重建不会让提醒延后。
+/// 按通知标识增量同步，已排好的通知不因回到前台而重建。
+@MainActor
 enum ReminderService {
 
     /// 关于页开关（默认开）
-    static let enabledKey = "reminder.timeoutEnabled"
+    nonisolated static let enabledKey = "reminder.timeoutEnabled"
     static var isEnabled: Bool {
         UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
     }
 
-    private static let identifierPrefix = "pickup-timeout-"
-    /// 提醒档位（小时）
-    private static let thresholds = [24, 48]
-
-    /// 首次开启时请求通知授权（已授权 / 已拒绝时系统不再弹窗）。
-    static func requestAuthorizationIfNeeded() {
-        guard isEnabled else { return }
-        UNUserNotificationCenter.current()
-            .requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
-    }
-
-    /// 上次全量同步签名：数据没变（每次回前台）不重复
-    /// 写快照/刷小组件/删建全部通知，避免回前台瞬间卡顿。
+    private static var activityTask: Task<Void, Never>?
+    private static var notificationTask: Task<Void, Never>?
     private static var lastSyncSignature: Int?
 
     /// 数据变化后全量同步：重排超时提醒 + 写小组件快照并刷新。
@@ -48,56 +37,71 @@ enum ReminderService {
             hasher.combine(item.createdAt)
         }
         let signature = hasher.finalize()
-        guard signature != lastSyncSignature else { return }
-        lastSyncSignature = signature
-        syncWidgetSnapshot(codes: codes)
-        syncNotifications(codes: codes)
-        syncLiveActivity(codes: codes)
+        if signature != lastSyncSignature {
+            lastSyncSignature = signature
+            syncWidgetSnapshot(codes: codes)
+        }
+
+        // 独立串行处理两条更新链，通知授权弹窗不阻塞实时活动。
+        let previousActivity = activityTask
+        previousActivity?.cancel()
+        activityTask = Task {
+            await previousActivity?.value
+            guard !Task.isCancelled, #available(iOS 16.1, *) else { return }
+            await syncLiveActivity(codes: codes)
+        }
+        let previousNotifications = notificationTask
+        previousNotifications?.cancel()
+        notificationTask = Task {
+            await previousNotifications?.value
+            guard !Task.isCancelled else { return }
+            await syncNotifications(codes: codes)
+        }
     }
 
     // MARK: - 灵动岛 Live Activity
 
-    /// 上次推送的活动状态签名，相同则不重复 update，避免频繁刷新。
-    /// 用字符串签名而非 ContentState，避免 iOS 16.0 引用 16.1 类型。
-    private static var lastActivitySignature: String?
-
-    /// 有待取件时启动 / 更新 Live Activity（灵动岛 + 锁屏，iOS 16.1+），
-    /// 全部取完自动结束。开关关闭时同样结束；iOS 16.0 直接跳过。
-    private static func syncLiveActivity(codes: [PickupCode]) {
-        guard #available(iOS 16.2, *) else { return }
-        let pending = codes.filter { !$0.isPickedUp }
-            .sorted { $0.createdAt > $1.createdAt }
-        guard isEnabled, let nearest = pending.first,
-              let oldest = pending.last else {
-            lastActivitySignature = nil
-            Task {
-                for activity in Activity<PickupActivityAttributes>.activities {
-                    await activity.end(nil, dismissalPolicy: .immediate)
-                }
-            }
-            return
+    @available(iOS 16.1, *)
+    private static func syncLiveActivity(codes: [PickupCode]) async {
+        let activities = Activity<PickupActivityAttributes>.activities
+        let current = activities.first { activity in
+            if #available(iOS 16.2, *), activity.activityState == .stale { return true }
+            return activity.activityState == .active
         }
-        let state = PickupActivityAttributes.ContentState(
-            pendingCount: pending.count,
-            nearestCode: nearest.code,
-            nearestStation: nearest.station,
-            oldestCreatedAt: oldest.createdAt,
-            hasOverdue: Date().timeIntervalSince(oldest.createdAt) > 24 * 3600)
-        let signature = "\(state.pendingCount)|\(state.nearestCode)"
-            + "|\(state.nearestStation)"
-            + "|\(state.oldestCreatedAt.timeIntervalSince1970)"
-            + "|\(state.hasOverdue)"
-        guard signature != lastActivitySignature else { return }
-        lastActivitySignature = signature
-        Task {
-            let content = ActivityContent(state: state, staleDate: nil)
-            if let activity = Activity<PickupActivityAttributes>.activities.first {
-                await activity.update(content)
-            } else if ActivityAuthorizationInfo().areActivitiesEnabled {
-                _ = try? Activity.request(
-                    attributes: PickupActivityAttributes(),
-                    content: content)
+        let summary = isEnabled ? PendingSummary(codes) : nil
+        for activity in activities where summary == nil || activity.id != current?.id {
+            if #available(iOS 16.2, *) {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            } else {
+                await activity.end(using: nil, dismissalPolicy: .immediate)
             }
+        }
+        guard !Task.isCancelled, let summary, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let state = PickupActivityAttributes.ContentState(
+            pendingCount: summary.count,
+            nearestCode: String(summary.newest.code.prefix(64)),
+            nearestStation: String(summary.newest.station.prefix(100)),
+            items: summary.recent.map {
+                .init(code: String($0.code.prefix(64)),
+                      station: String(($0.station.isEmpty ? $0.platformRaw : $0.station).prefix(100)))
+            },
+            oldestCreatedAt: summary.oldest,
+            hasOverdue: Date() >= summary.deadline)
+        let attributes = PickupActivityAttributes()
+        // 查询系统当前的活动，启动失败或活动过期后，下次回前台仍可重新尝试。
+        if #available(iOS 16.2, *) {
+            let content = ActivityContent(state: state, staleDate: state.hasOverdue ? nil : summary.deadline)
+            if let current {
+                if current.content.state != state || current.content.staleDate != content.staleDate {
+                    await current.update(content)
+                }
+            } else {
+                _ = try? Activity.request(attributes: attributes, content: content)
+            }
+        } else if let current {
+            if current.contentState != state { await current.update(using: state) }
+        } else {
+            _ = try? Activity.request(attributes: attributes, contentState: state)
         }
     }
 
@@ -126,46 +130,52 @@ enum ReminderService {
 
     // MARK: - 超时提醒
 
-    private static func syncNotifications(codes: [PickupCode]) {
+    private static func syncNotifications(codes: [PickupCode]) async {
         let center = UNUserNotificationCenter.current()
-        center.getPendingNotificationRequests { requests in
-            let staleIDs = requests.map(\.identifier)
-                .filter { $0.hasPrefix(identifierPrefix) }
-            center.removePendingNotificationRequests(withIdentifiers: staleIDs)
-
-            guard isEnabled else { return }
-            let now = Date()
-            for item in codes where !item.isPickedUp {
-                for hours in thresholds {
-                    let fireDate = item.createdAt
-                        .addingTimeInterval(TimeInterval(hours) * 3600)
-                    // 已过期的档位不再补推（避免导入旧数据时连环弹窗）
-                    guard fireDate > now else { continue }
-                    let content = UNMutableNotificationContent()
-                    content.title = hours >= 48
-                        ? "取件码已放 2 天，别忘了取"
-                        : "取件码已放 1 天，记得去取"
-                    var body = "取件码 \(item.code)"
-                    if !item.station.isEmpty { body += "，在\(item.station)" }
-                    if !item.carrier.isEmpty { body += "（\(item.carrier)）" }
-                    body += hours >= 48
-                        ? "。放太久可能被退回或收保管费。"
-                        : "。"
-                    content.body = body
-                    content.sound = .default
-                    let components = Calendar.current.dateComponents(
-                        [.year, .month, .day, .hour, .minute, .second],
-                        from: fireDate)
-                    let trigger = UNCalendarNotificationTrigger(
-                        dateMatching: components, repeats: false)
-                    let request = UNNotificationRequest(
-                        identifier: identifierPrefix
-                            + item.uuid.uuidString + "-\(hours)h",
-                        content: content,
-                        trigger: trigger)
-                    center.add(request)
-                }
+        if isEnabled {
+            let settings = await center.notificationSettings()
+            if !Task.isCancelled && settings.authorizationStatus == .notDetermined {
+                _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
             }
+        }
+        guard !Task.isCancelled else { return }
+        let requests = await center.pendingNotificationRequests()
+        guard !Task.isCancelled else { return }
+        let existing = Dictionary(uniqueKeysWithValues: requests
+            .filter { $0.identifier.hasPrefix(PickupReminder.prefix) }
+            .map { ($0.identifier, $0) })
+        let available = 64 - (requests.count - existing.count)
+        let plan = isEnabled ? PickupReminder.plan(codes, now: Date(), limit: available) : []
+        let obsolete = Set(existing.keys).subtracting(plan.map(\.id))
+        if !obsolete.isEmpty {
+            center.removePendingNotificationRequests(withIdentifiers: Array(obsolete))
+        }
+
+        for reminder in plan {
+            guard !Task.isCancelled else { return }
+            let item = reminder.item
+            let content = UNMutableNotificationContent()
+            content.title = reminder.hours == 48 ? "取件码已放 2 天，别忘了取" : "取件码已放 1 天，记得去取"
+            var body = "取件码 \(item.code)"
+            if !item.station.isEmpty { body += "，在\(item.station)" }
+            if !item.carrier.isEmpty { body += "（\(item.carrier)）" }
+            content.body = body + (reminder.hours == 48 ? "。放太久可能被退回或收保管费。" : "。")
+            content.sound = .default
+            if let previous = existing[reminder.id],
+               previous.content.title == content.title, previous.content.body == content.body,
+               let trigger = previous.trigger as? UNCalendarNotificationTrigger,
+               let scheduled = trigger.nextTriggerDate(),
+               abs(scheduled.timeIntervalSince(reminder.date)) < 1 { continue }
+
+            // 固定在创建后 24/48 小时，跨时区和夏令时也不改变等待时间。
+            let calendar = Calendar(identifier: .gregorian)
+            let components = calendar.dateComponents(in: TimeZone(secondsFromGMT: 0)!, from: reminder.date)
+            let date = DateComponents(calendar: calendar, timeZone: components.timeZone,
+                                      year: components.year, month: components.month, day: components.day,
+                                      hour: components.hour, minute: components.minute, second: components.second)
+            let trigger = UNCalendarNotificationTrigger(dateMatching: date, repeats: false)
+            let request = UNNotificationRequest(identifier: reminder.id, content: content, trigger: trigger)
+            try? await center.add(request)
         }
     }
 }

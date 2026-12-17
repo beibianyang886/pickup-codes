@@ -9,7 +9,7 @@ import UIKit
 /// 短信一来自动化就把文本送进 App 自动解析入库。
 struct AutoImportGuideView: View {
     @EnvironmentObject private var store: PickupStore
-    private var codes: [PickupCode] { store.codes }
+    @State private var recognizing = false
 
     @State private var clipboardMessage = ""
     @State private var feedbackTrigger = 0
@@ -50,11 +50,12 @@ struct AutoImportGuideView: View {
             Button {
                 recognizeClipboardNow()
             } label: {
-                Label("立即识别剪贴板", systemImage: "wand.and.stars")
+                Label(recognizing ? "正在识别…" : "立即识别剪贴板", systemImage: "wand.and.stars")
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
             }
             .glassButton(prominent: true, tint: AppPalette.accent)
+            .disabled(recognizing)
             if !clipboardMessage.isEmpty {
                 Text(clipboardMessage)
                     .font(.caption)
@@ -172,17 +173,22 @@ struct AutoImportGuideView: View {
             return
         }
         AutoImport.markClipboardChecked()
-        let parsed = PickupCodeParser.parseAll(text)
-        guard !parsed.isEmpty else {
-            clipboardMessage = "剪贴板内容里没识别到取件码"
-            return
+        recognizing = true
+        Task { @MainActor in
+            defer { recognizing = false }
+            let (parsed, fingerprint) = await Task.detached(priority: .userInitiated) {
+                (PickupCodeParser.parseAll(text), AutoImport.fingerprint(of: text))
+            }.value
+            guard !parsed.isEmpty else {
+                clipboardMessage = "剪贴板内容里没识别到取件码"
+                return
+            }
+            let inserted = AutoImport.insert(parsed, rawText: text, into: store)
+            AutoImport.markImported(fingerprint: fingerprint)
+            if inserted > 0 { feedbackTrigger += 1 }
+            clipboardMessage = inserted > 0
+                ? "已导入 \(inserted) 个取件码"
+                : "识别到的取件码都已在列表中"
         }
-        let inserted = AutoImport.insert(parsed, rawText: text,
-                                         into: store)
-        AutoImport.markImported(fingerprint: AutoImport.fingerprint(of: text))
-        feedbackTrigger += 1
-        clipboardMessage = inserted > 0
-            ? "已导入 \(inserted) 个取件码：\(parsed.map(\.code).joined(separator: "、"))"
-            : "这个取件码已经在列表里了"
     }
 }

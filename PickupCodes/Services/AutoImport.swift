@@ -97,6 +97,13 @@ enum AutoImport {
 
     // MARK: - 入库（去重）
 
+    /// 剪贴板预览与最终入库共用去重规则。已取记录不阻止下次使用相同的码。
+    static func newCandidates(_ items: [ParsedPickup], existing: [PickupCode]) -> [ParsedPickup] {
+        guard !items.isEmpty else { return [] }
+        var known = Set(existing.lazy.filter { !$0.isPickedUp }.map { $0.code + "|" + $0.station })
+        return items.filter { known.insert($0.id).inserted }
+    }
+
     /// 把解析结果入库；与已有待取件记录同码同站的跳过。
     /// 每条记录只保存自己那一段原文（parsed.rawText）；
     /// rawText 参数仅作单条导入且解析未带原文时的兜底，
@@ -106,13 +113,8 @@ enum AutoImport {
     static func insert(_ parsedList: [ParsedPickup],
                        rawText: String,
                        into store: PickupStore) -> Int {
-        var known = Set(store.codes.filter { !$0.isPickedUp }
-            .map { $0.code + "|" + $0.station })
         var newItems: [PickupCode] = []
-        for parsed in parsedList {
-            let key = parsed.code + "|" + parsed.station
-            guard !known.contains(key) else { continue }
-            known.insert(key)
+        for parsed in newCandidates(parsedList, existing: store.codes) {
             let ownRawText = !parsed.rawText.isEmpty ? parsed.rawText
                 : (parsedList.count == 1 ? rawText : "")
             newItems.append(PickupCode(code: parsed.code,
@@ -141,11 +143,11 @@ enum AutoImport {
         if let text = value("text"), !text.isEmpty {
             return (PickupCodeParser.parseAll(text), text)
         }
-        if let code = value("code"), !code.isEmpty {
+        if let code = value("code")?.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty {
             let platform = value("platform")
                 .flatMap { PickupPlatform(rawValue: $0) } ?? .other
             let parsed = ParsedPickup(code: code,
-                                      station: value("station") ?? "",
+                                      station: value("station")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
                                       carrier: value("carrier") ?? "",
                                       platform: platform,
                                       note: value("note") ?? "")

@@ -247,35 +247,78 @@ struct PickupWidgetView: View {
 
 @available(iOS 16.1, *)
 struct PickupLiveActivityWidget: Widget {
+    /// 多条展示数据源；旧版活动状态无 items 时用最近一条兜底
+    private func displayItems(
+        _ context: ActivityViewContext<PickupActivityAttributes>,
+        limit: Int
+    ) -> [PickupActivityAttributes.ContentState.Item] {
+        if !context.state.items.isEmpty {
+            return Array(context.state.items.prefix(limit))
+        }
+        return [.init(code: context.state.nearestCode,
+                      station: context.state.nearestStation)]
+    }
+
+    private func isOverdue(_ context: ActivityViewContext<PickupActivityAttributes>) -> Bool {
+        if context.state.hasOverdue { return true }
+        if #available(iOS 16.2, *), context.isStale {
+            return Date() >= context.state.oldestCreatedAt.addingTimeInterval(24 * 3600)
+        }
+        return false
+    }
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: PickupActivityAttributes.self) { context in
             // 锁屏 / 横幅
             HStack(spacing: 14) {
-                Image(systemName: context.state.hasOverdue
+                Image(systemName: isOverdue(context)
                       ? "exclamationmark.circle.fill" : "shippingbox.fill")
                     .font(.title2)
-                    .foregroundStyle(context.state.hasOverdue
+                    .foregroundStyle(isOverdue(context)
                                      ? Color(light: (0.72, 0.42, 0.24),
                                              dark: (0.85, 0.55, 0.35))
                                      : Color.widgetAccent)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("待取 \(context.state.pendingCount) 个 · \(context.state.nearestCode)")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    HStack(spacing: 4) {
-                        if !context.state.nearestStation.isEmpty {
-                            Text(context.state.nearestStation)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("待取 \(context.state.pendingCount) 个")
+                            .font(.subheadline.bold())
+                        Spacer()
+                        if isOverdue(context) {
+                            Text("有包裹已满 24 小时")
+                                .font(.caption.bold())
+                                .foregroundStyle(.orange)
                         }
-                        Text("已等待")
-                        Text(context.state.oldestCreatedAt, style: .timer)
+                    }
+                    ForEach(Array(displayItems(context, limit: 3).enumerated()),
+                            id: \.offset) { _, item in
+                        HStack(spacing: 8) {
+                            Text(item.code)
+                                .font(.system(size: 19, design: .monospaced).bold())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .privacySensitive()
+                            Spacer()
+                            if !item.station.isEmpty {
+                                Text(item.station)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    HStack(spacing: 6) {
+                        if context.state.pendingCount > displayItems(context, limit: 3).count {
+                            Text("还有 \(context.state.pendingCount - displayItems(context, limit: 3).count) 个…")
+                        }
+                        Spacer(minLength: 0)
+                        Text("最早一件")
+                        Text(context.state.oldestCreatedAt, style: .relative)
                             .monospacedDigit()
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 }
-                Spacer()
             }
             .padding()
             .activityBackgroundTint(.widgetBackgroundTop)
@@ -289,26 +332,40 @@ struct PickupLiveActivityWidget: Widget {
                         .foregroundStyle(Color(red: 0.62, green: 0.72, blue: 0.86))
                         .padding(.leading, 4)
                 }
+                DynamicIslandExpandedRegion(.trailing) {
+                    if isOverdue(context) {
+                        Label("满 24h", systemImage: "clock.badge.exclamationmark")
+                            .font(.caption.bold())
+                            .foregroundStyle(.orange)
+                            .padding(.trailing, 4)
+                    }
+                }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(context.state.nearestCode)
-                            .font(.system(.title3, design: .monospaced).bold())
-                        HStack(spacing: 6) {
-                            if !context.state.nearestStation.isEmpty {
-                                Text(context.state.nearestStation)
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(Array(displayItems(context, limit: 4).enumerated()),
+                                id: \.offset) { _, item in
+                            HStack(spacing: 8) {
+                                Text(item.code)
+                                    .font(.system(size: 20, design: .monospaced).bold())
                                     .lineLimit(1)
-                            }
-                            if context.state.hasOverdue {
-                                Text("已超 24 小时")
-                                    .lineLimit(1)
-                                    .foregroundStyle(
-                                        Color(red: 0.85, green: 0.55, blue: 0.35))
+                                    .minimumScaleFactor(0.7)
+                                    .privacySensitive()
+                                Spacer()
+                                if !item.station.isEmpty {
+                                    Text(item.station)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
                             }
                         }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        if context.state.pendingCount > displayItems(context, limit: 4).count {
+                            Text("还有 \(context.state.pendingCount - displayItems(context, limit: 4).count) 个待取…")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                     }
-                    // 展开态圆角较大，底部区左右加内边距避免驿站名贴边裁切
+                    // 展开态圆角较大，底部区左右加内边距避免贴边裁切
                     .padding(.horizontal, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -318,11 +375,11 @@ struct PickupLiveActivityWidget: Widget {
             } compactTrailing: {
                 Text("\(context.state.pendingCount)")
                     .font(.caption.bold())
-                    .foregroundStyle(context.state.hasOverdue
+                    .foregroundStyle(isOverdue(context)
                                      ? Color(red: 0.85, green: 0.55, blue: 0.35)
                                      : .primary)
             } minimal: {
-                Image(systemName: context.state.hasOverdue
+                Image(systemName: isOverdue(context)
                       ? "exclamationmark.circle.fill" : "shippingbox.fill")
                     .foregroundStyle(Color(red: 0.62, green: 0.72, blue: 0.86))
             }

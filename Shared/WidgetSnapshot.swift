@@ -66,14 +66,47 @@ struct WidgetSnapshot: Codable {
 @available(iOS 16.1, *)
 struct PickupActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
+        /// 展开态/锁屏多条展示的单条取件码
+        struct Item: Codable, Hashable {
+            var code: String
+            var station: String
+        }
         /// 待取数量
         var pendingCount: Int
         /// 最近一条取件码
         var nearestCode: String
         var nearestStation: String
+        /// 最近几条待取件（展开态最多展示 4 条，锁屏 3 条）
+        var items: [Item]
         /// 最早一条待取件的添加时间（已等待时长由系统计时文本渲染）
         var oldestCreatedAt: Date
         /// 是否已有超过 24 小时的待取件
         var hasOverdue: Bool
+
+        init(pendingCount: Int, nearestCode: String, nearestStation: String,
+             items: [Item] = [], oldestCreatedAt: Date, hasOverdue: Bool) {
+            self.pendingCount = pendingCount
+            self.nearestCode = nearestCode
+            self.nearestStation = nearestStation
+            self.items = items
+            self.oldestCreatedAt = oldestCreatedAt
+            self.hasOverdue = hasOverdue
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case pendingCount, nearestCode, nearestStation, items
+            case oldestCreatedAt, hasOverdue
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            pendingCount = try c.decode(Int.self, forKey: .pendingCount)
+            nearestCode = try c.decode(String.self, forKey: .nearestCode)
+            nearestStation = try c.decode(String.self, forKey: .nearestStation)
+            // 旧版活动状态没有 items 字段，默认空数组走单条兜底展示
+            items = try c.decodeIfPresent([Item].self, forKey: .items) ?? []
+            oldestCreatedAt = try c.decode(Date.self, forKey: .oldestCreatedAt)
+            hasOverdue = try c.decode(Bool.self, forKey: .hasOverdue)
+        }
     }
 }

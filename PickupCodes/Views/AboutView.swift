@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// 独立「关于」页，样式参考 Facet 关于页：
 /// 大标题「关于」、白色大圆角分组卡、卡内图标 + 名称 + 副标题、
@@ -13,6 +14,9 @@ struct AboutView: View {
     private var codes: [PickupCode] { store.codes }
     @AppStorage(ReminderService.enabledKey)
     private var reminderEnabled = true
+    @State private var exportDocument: BackupDocument?
+    @State private var exportCount = 0
+    @State private var backupBusy = false
     @State private var showingExporter = false
     @State private var showingImporter = false
     @State private var backupMessage = ""
@@ -74,14 +78,13 @@ struct AboutView: View {
                 OnboardingView { showingOnboarding = false }
             }
             .fileExporter(isPresented: $showingExporter,
-                          document: BackupDocument(
-                              data: BackupService.exportData(codes: codes)
-                                  ?? Data()),
+                          document: exportDocument,
                           contentType: .json,
                           defaultFilename: BackupService.exportFilename) { result in
+                exportDocument = nil
                 switch result {
                 case .success:
-                    backupMessage = "已导出 \(codes.count) 条取件码。"
+                    backupMessage = "已导出 \(exportCount) 条取件码。"
                 case .failure:
                     backupMessage = "导出失败或已取消。"
                 }
@@ -232,10 +235,7 @@ struct AboutView: View {
                 Toggle("", isOn: $reminderEnabled)
                     .labelsHidden()
                     .tint(AppPalette.accent)
-                    .onChangeCompat(of: reminderEnabled) { enabled in
-                        if enabled {
-                            ReminderService.requestAuthorizationIfNeeded()
-                        }
+                    .onChangeCompat(of: reminderEnabled) { _ in
                         ReminderService.sync(codes: codes)
                     }
             }
@@ -284,14 +284,14 @@ struct AboutView: View {
             Divider()
 
             Button {
-                showingExporter = true
+                prepareExport()
             } label: {
                 settingsRow(icon: "square.and.arrow.up",
                             title: "导出备份（JSON）",
                             value: "\(codes.count) 条")
             }
             .buttonStyle(PressableScaleButtonStyle())
-            .disabled(codes.isEmpty)
+            .disabled(codes.isEmpty || backupBusy)
 
             Divider()
 
@@ -304,6 +304,9 @@ struct AboutView: View {
             }
             .buttonStyle(PressableScaleButtonStyle())
 
+            .disabled(backupBusy)
+
+            if backupBusy { ProgressView() }
             if !backupMessage.isEmpty {
                 Text(backupMessage)
                     .font(.caption)
@@ -357,22 +360,48 @@ struct AboutView: View {
         .contentShape(Rectangle())
     }
 
+    private func prepareExport() {
+        let snapshot = codes
+        backupBusy = true
+        backupMessage = ""
+        Task { @MainActor in
+            defer { backupBusy = false }
+            let data = await Task.detached(priority: .userInitiated) {
+                BackupService.exportData(codes: snapshot)
+            }.value
+            guard let data else {
+                backupMessage = "生成备份失败，请稍后重试。"
+                return
+            }
+            exportDocument = BackupDocument(data: data)
+            exportCount = snapshot.count
+            showingExporter = true
+        }
+    }
+
     private func importBackup(_ result: Result<URL, Error>) {
         guard case .success(let url) = result else {
             backupMessage = "导入已取消。"
             return
         }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url),
-              let outcome = BackupService.importData(
-                  data, into: store)
-        else {
-            backupMessage = "导入失败：文件不是取件通备份 JSON。"
-            return
+        backupBusy = true
+        backupMessage = ""
+        Task { @MainActor in
+            defer { backupBusy = false }
+            let backup = await Task.detached(priority: .userInitiated) { () -> BackupService.BackupFile? in
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                guard let data = try? Data(contentsOf: url) else { return nil }
+                return BackupService.decode(data)
+            }.value
+            guard let backup else {
+                backupMessage = "文件无法读取或备份格式不受支持。"
+                return
+            }
+            let items = BackupService.newRecords(from: backup, existing: codes)
+            store.insert(contentsOf: items)
+            backupMessage = "新增 \(items.count) 条，跳过重复或无效记录 \(backup.items.count - items.count) 条。"
         }
-        backupMessage = "导入完成：新增 \(outcome.added) 条，"
-            + "跳过重复 \(outcome.skipped) 条。"
     }
 
     // MARK: - 系统卡
@@ -562,5 +591,21 @@ private extension View {
                        : .spring(response: 0.55, dampingFraction: 0.82)
                            .delay(Double(index) * 0.07),
                        value: appeared)
+    }
+}
+
+/// fileExporter 用的 JSON 文档包装。
+struct BackupDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    var data: Data
+
+    init(data: Data) { self.data = data }
+
+    init(configuration: ReadConfiguration) throws {
+        data = configuration.file.regularFileContents ?? Data()
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
     }
 }

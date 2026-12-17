@@ -37,9 +37,16 @@ struct WidgetSnapshot: Codable {
         return snapshot
     }
 
-    func save() {
-        guard let data = try? JSONEncoder().encode(self) else { return }
-        WidgetShared.defaults?.set(data, forKey: WidgetShared.snapshotKey)
+    /// 写入 App Group 并立即落盘 + 回读校验；
+    /// 返回 false 说明签名后 App Group entitlement 未生效
+    /// （小组件读不到数据，关于页会显示诊断状态）。
+    @discardableResult
+    func save() -> Bool {
+        guard let defaults = WidgetShared.defaults,
+              let data = try? JSONEncoder().encode(self) else { return false }
+        defaults.set(data, forKey: WidgetShared.snapshotKey)
+        defaults.synchronize()
+        return defaults.data(forKey: WidgetShared.snapshotKey) == data
     }
 }
 

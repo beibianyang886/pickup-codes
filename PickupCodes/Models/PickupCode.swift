@@ -131,6 +131,8 @@ final class PickupStore: ObservableObject {
     @Published private(set) var codes: [PickupCode] = []
 
     private let fileURL: URL
+    /// 落盘串行队列：编码+原子写不阻塞主线程（增删/标记瞬间不卡）
+    private let saveQueue = DispatchQueue(label: "pickupcodes.store.save")
 
     init() {
         let support = FileManager.default.urls(
@@ -217,11 +219,15 @@ final class PickupStore: ObservableObject {
     }
 
     private func save() {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.sortedKeys]
-        guard let data = try? encoder.encode(codes) else { return }
-        try? data.write(to: fileURL, options: [.atomic])
+        let snapshot = codes
+        let url = fileURL
+        saveQueue.async {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            encoder.outputFormatting = [.sortedKeys]
+            guard let data = try? encoder.encode(snapshot) else { return }
+            try? data.write(to: url, options: [.atomic])
+        }
     }
 
     private func load() {

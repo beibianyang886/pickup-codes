@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var store: PickupStore
+    /// 观察主题强调色：改色后根视图重渲染，全 App 即时跟随
+    @ObservedObject private var theme = ThemeStore.shared
     @Environment(\.scenePhase) private var scenePhase
     private var codes: [PickupCode] { store.codes }
 

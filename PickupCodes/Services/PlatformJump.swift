@@ -1,0 +1,109 @@
+import Foundation
+import UIKit
+
+/// 各平台取件码页跳转
+///
+/// Scheme 核实情况（2026-12-17 查公开资料）：
+/// - 拼多多：Chris 提供的取件码页 scheme，原样使用。
+/// - 菜鸟：cainiao://desktop/station_code 为公开收集的「打开身份码」scheme。
+/// - 淘宝：taobao://...authCode.html 为公开收集的「取件身份码」scheme。
+/// - 京东：openapp.jdmobile:// 为京东 App scheme（多来源一致），
+///   virtual?params= 跳 H5 订单页的写法来自公开的京东唤起协议，
+///   取件码直达页未核实，跳不到时会打开京东 App。
+/// - 抖音：snssdk1128:// 为抖音 App scheme（多来源一致），
+///   订单/取件码直达页未核实，使用「我的」页 snssdk1128://user/profile。
+enum PlatformJump {
+
+    struct Target: Identifiable {
+        let id: String
+        let name: String
+        let subtitle: String
+        let iconName: String
+        /// 首选跳转 URL（App scheme）
+        let appURL: String
+        /// 备选跳转 URL（首选失败时尝试，如另一个 App）
+        let fallbackAppURL: String?
+        /// 网页回退地址（没装 App 时）
+        let webURL: String
+        let verified: Bool
+    }
+
+    static let targets: [Target] = [
+        Target(
+            id: "pinduoduo",
+            name: "拼多多取件码",
+            subtitle: "直达拼多多取件码页",
+            iconName: "bag.fill",
+            appURL: "pinduoduo://com.xunmeng.pinduoduo/mdkd/package?tab=ID_CODE&entry_source=11",
+            fallbackAppURL: nil,
+            webURL: "https://mobile.yangkeduo.com/",
+            verified: true
+        ),
+        Target(
+            id: "cainiao",
+            name: "菜鸟身份码",
+            subtitle: "菜鸟驿站出库身份码",
+            iconName: "shippingbox.fill",
+            appURL: "cainiao://desktop/station_code",
+            fallbackAppURL: "taobao://m.taobao.com/tbopen/index.html?h5Url=https://market.m.taobao.com/app/cn-yz/multi-activity/authCode.html",
+            webURL: "https://www.cainiao.com/",
+            verified: true
+        ),
+        Target(
+            id: "taobao",
+            name: "淘宝取件身份码",
+            subtitle: "淘宝内打开取件身份码",
+            iconName: "tag.fill",
+            appURL: "taobao://m.taobao.com/tbopen/index.html?h5Url=https://market.m.taobao.com/app/cn-yz/multi-activity/authCode.html",
+            fallbackAppURL: "cainiao://desktop/station_code",
+            webURL: "https://m.taobao.com/",
+            verified: true
+        ),
+        Target(
+            id: "jd",
+            name: "京东订单",
+            subtitle: "打开京东查看订单物流",
+            iconName: "cart.fill",
+            // 京东唤起协议：virtual?params={category:jump, des:m, url:H5地址}
+            appURL: "openapp.jdmobile://virtual?params=%7B%22category%22%3A%22jump%22%2C%22des%22%3A%22m%22%2C%22url%22%3A%22https%3A%2F%2Fwqs.jd.com%2Forder%2Forderlist_merge.shtml%22%7D",
+            fallbackAppURL: "openapp.jdmobile://",
+            webURL: "https://wqs.jd.com/order/orderlist_merge.shtml",
+            verified: false
+        ),
+        Target(
+            id: "douyin",
+            name: "抖音订单",
+            subtitle: "打开抖音「我的」找订单",
+            iconName: "music.note",
+            appURL: "snssdk1128://user/profile",
+            fallbackAppURL: "snssdk1128://",
+            webURL: "https://www.douyin.com/",
+            verified: false
+        )
+    ]
+
+    /// 执行跳转：App scheme -> 备选 scheme -> 网页
+    /// - Returns: 是否成功打开某个 App（false 表示走了网页回退）
+    @discardableResult
+    static func open(_ target: Target) -> Bool {
+        let candidates = [target.appURL, target.fallbackAppURL].compactMap { $0 }
+        for string in candidates {
+            if let url = URL(string: string),
+               UIApplication.shared.canOpenURL(url) {
+                UIApplication.shared.open(url)
+                return true
+            }
+        }
+        // 没装对应 App：打开网页版
+        if let url = URL(string: target.webURL) {
+            UIApplication.shared.open(url)
+        }
+        return false
+    }
+
+    /// 对应 App 是否已安装（依赖 Info.plist 的 LSApplicationQueriesSchemes）
+    static func isInstalled(_ target: Target) -> Bool {
+        guard let url = URL(string: target.appURL) else { return false }
+        return UIApplication.shared.canOpenURL(url)
+    }
+}

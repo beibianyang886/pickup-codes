@@ -15,7 +15,7 @@
 - **关于页**：独立「关于」Tab（info.circle），大圆角分组卡样式：取件通图标/名称/副标题、「源码」行跳转 GitHub 开源仓库（https://github.com/beibianyang886/pickup-codes）、检查更新（build 号与 Release 的 `build-N` 对应，打包时由 workflow 注入 run number；仓库为 Private，未登录时 GitHub API 检测不到最新版，会提示登录后到 Releases 页查看）、支持的系统与当前 iOS 版本、说明卡，意见反馈卡（Bug 反馈邮箱 beibianyang886@gmail.com 点击发邮件、QQ 3620633604 点击复制、感谢文案），底部 Version / Developed by Chris。
 - **软件主题**：关于页「软件主题」可自定义强调色（默认中性蓝灰，点彩虹色盘用系统取色器选色，按钮/选中标签/图标/链接全局即时跟随并持久化，可恢复默认；深色模式下过暗颜色自动提亮）。
 - **超时提醒 + 灵动岛**：待取件码添加满 24 小时本地推送提醒、满 48 小时再提醒一次（文案含取件码与驿站，标记已取/删除自动取消）；有待取件时启动 Live Activity，灵动岛（展开/紧凑/最小，展开态不显示等待时长、底部加内边距防裁切）与锁屏显示待取数量、最近取件码、已等待时长与超 24 小时状态，全部取完自动结束。关于页可开关（默认开，首次请求通知授权；灵动岛需 iOS 16.1+ 且系统设置允许「实时活动」）。
-- **桌面小组件**：小/中尺寸显示待取数量与最近取件码（中尺寸最多 3 条），无待取时显示完成状态；背景与文字深浅自适应（深色模式深底浅字、浅色模式浅底深字，锁屏 Live Activity 同步适配）；数据经 App Group `group.com.chris.pickupcodes` 快照共享，主 App 启动、回前台与数据变化时都重写快照并刷新；关于页「桌面小组件数据」行可诊断快照是否同步（先查共享容器 URL 判断是否真拿到 App Group 权限，无权限时 suite 回读也会成功、只比数量会误报已同步）。Widget 与 Live Activity 共用 `PickupCodesWidget` extension（Bundle ID `com.chris.pickupcodes.widget`）。
+- **桌面小组件**：小/中尺寸显示待取数量与最近取件码（中尺寸最多 3 条），无待取时显示完成状态；背景与文字深浅自适应（深色模式深底浅字、浅色模式浅底深字，锁屏 Live Activity 同步适配）；数据经证书已授权的 App Group `group.32d6c0f6743372d6.1` 快照共享，主 App 启动、回前台与数据变化时都重写快照并刷新；关于页「桌面小组件数据」行可诊断快照是否同步（先查共享容器 URL 判断是否真拿到 App Group 权限，无权限时 suite 回读也会成功、只比数量会误报已同步）。Widget 与 Live Activity 共用 `PickupCodesWidget` extension（Bundle ID `com.chris.pickupcodes.widget`）。
 - **搜索与筛选**：首页大标题与搜索框、分类 chips 同属顶部固定栏不随列表滚动（标题为页面内固定大标题一种形态，导航栏不显示标题，滚动时无大/小标题重叠鬼影、不压搜索框），固定栏与背景同色融合、无分割线无渐变遮罩，组头文字完整显示，搜索匹配码/驿站/快递/平台/备注；筛选 chips 按状态（全部/待取/已取）与平台过滤；已取件默认折叠为归档区，点组头展开，搜索/筛选时自动展开。
 - **同驿站分组**：待取列表有驿站名按驿站分组，驿站为空按平台名分组（京东/抖音等），既无驿站又无平台统称「短信」放最后，不再出现「未标注」；首页固定栏与页面背景全页同色实底，空状态无色差断层。
 - **备份导出/导入**：关于页导出全部取件码为 JSON（选保存位置），导入 JSON 合并去重（同 uuid 或同码+同站+同创建时间跳过），含全部字段与时间。
@@ -53,7 +53,7 @@
 
 ## 签名安装
 
-未签名 IPA 不能直接安装，用自己的证书签名安装（Chris 有开发者证书）。注意小组件/灵动岛依赖 App Group：签名时主 App 与 Widget extension 都要保留 `group.com.chris.pickupcodes` 的 entitlements，且开发者账号需注册该 App Group 并给两个 App ID 开启 App Groups capability，否则小组件读不到数据（主 App 与提醒不受影响）。
+未签名 IPA 不能直接安装，用自己的证书签名安装（Chris 有开发者证书）。注意小组件/灵动岛依赖 App Group：工程已改用 Chris 描述文件已授权的 `group.32d6c0f6743372d6.1`，签名时主 App 与 Widget extension 都要保留该组的 entitlements，且所用描述文件必须授权该组，否则小组件读不到数据（主 App 与提醒不受影响）。
 
 - 免费 Apple ID 签名 7 天过期且 extension/App Group 易失效；开发者证书签名有效期一年。
 

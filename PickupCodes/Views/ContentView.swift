@@ -1,9 +1,8 @@
 import SwiftUI
-import SwiftData
 
 struct ContentView: View {
-    @Environment(\.modelContext) private var modelContext
-    @Query(sort: \PickupCode.createdAt, order: .reverse) private var codes: [PickupCode]
+    @EnvironmentObject private var store: PickupStore
+    private var codes: [PickupCode] { store.codes }
 
     @State private var selection = 0
     @State private var importToast = ""
@@ -41,8 +40,8 @@ struct ContentView: View {
         }
         .tint(AppPalette.accent)
         .animation(.pickupSpring, value: selection)
-        .sensoryFeedback(.selection, trigger: selection)
-        .sensoryFeedback(.success, trigger: importFeedback)
+        .sensoryFeedbackCompat(.selection, trigger: selection)
+        .sensoryFeedbackCompat(.success, trigger: importFeedback)
         // 快捷指令自动化经 pickupcodes://import?text=... 送入短信，自动解析入库
         .onOpenURL { url in
             handleImportURL(url)
@@ -87,7 +86,7 @@ struct ContentView: View {
         }
         // 数据变化统一同步：超时提醒重排 + 小组件快照 + 灵动岛。
         // 签名覆盖增删、标记已取/恢复、驿站变更，覆盖所有入口。
-        .onChange(of: codesSignature) { _, _ in
+        .onChangeCompat(of: codesSignature) { _ in
             ReminderService.sync(codes: codes)
         }
         .task {
@@ -126,7 +125,7 @@ struct ContentView: View {
             return
         }
         let inserted = AutoImport.insert(result.parsed, rawText: result.rawText,
-                                         into: modelContext, existing: codes)
+                                         into: store)
         if !result.rawText.isEmpty {
             AutoImport.markImported(
                 fingerprint: AutoImport.fingerprint(of: result.rawText))

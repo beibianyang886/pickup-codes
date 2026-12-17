@@ -1,9 +1,10 @@
 import SwiftUI
-import SwiftData
 import UIKit
 
 @main
 struct PickupCodesApp: App {
+    @StateObject private var store = PickupStore()
+
     init() {
         // 去掉导航栏默认分割线（shadow），顶部改用渐变透明边缘：
         // iOS 26 由系统 scroll edge 玻璃渐变接管，
@@ -20,7 +21,7 @@ struct PickupCodesApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .environmentObject(store)
         }
-        .modelContainer(for: PickupCode.self)
     }
 }

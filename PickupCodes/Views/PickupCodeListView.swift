@@ -1,21 +1,20 @@
 import SwiftUI
-import SwiftData
 import UIKit
 
 struct PickupCodeListView: View {
-    @Environment(\.modelContext) private var modelContext
-    @Query(sort: \PickupCode.createdAt, order: .reverse) private var codes: [PickupCode]
+    @EnvironmentObject private var store: PickupStore
+    private var codes: [PickupCode] { store.codes }
 
     @State private var showingAdd = false
     @State private var clipboardCandidates: [ParsedPickup] = []
     @State private var clipboardRawText = ""
     @State private var feedbackTrigger = 0
-    /// 多选模式：勾选集合以 persistentModelID 为键，列表增删不串位
+    /// 多选模式：勾选集合以取件码 uuid 为键，列表增删不串位
     @State private var isSelecting = false
-    @State private var selectedIDs: Set<PersistentIdentifier> = []
+    @State private var selectedIDs: Set<UUID> = []
     @State private var showingBatchDeleteConfirm = false
     /// 待确认删除的目标集合（多选删除与「删除全部」共用确认弹窗）
-    @State private var deleteTargetIDs: Set<PersistentIdentifier> = []
+    @State private var deleteTargetIDs: Set<UUID> = []
     @State private var selectionFeedback = 0
     /// 搜索与筛选
     @State private var searchText = ""
@@ -91,7 +90,7 @@ struct PickupCodeListView: View {
                 }
                 .disabled(pending.isEmpty)
                 Button(role: .destructive) {
-                    requestDelete(Set(codes.map(\.persistentModelID)))
+                    requestDelete(Set(codes.map(\.uuid)))
                 } label: {
                     Label("删除全部", systemImage: "trash")
                 }
@@ -152,7 +151,7 @@ struct PickupCodeListView: View {
     }
 
     private var selectedItems: [PickupCode] {
-        codes.filter { selectedIDs.contains($0.persistentModelID) }
+        codes.filter { selectedIDs.contains($0.uuid) }
     }
     private var allSelected: Bool {
         !codes.isEmpty && selectedIDs.count == codes.count
@@ -226,8 +225,8 @@ struct PickupCodeListView: View {
                                             leadingIcon: "arrow.uturn.backward",
                                             leadingTint: AppPalette.accent) {
                                         withAnimation(.pickupSpring) {
-                                            item.isPickedUp = false
-                                            item.pickedUpAt = nil
+                                            store.setPickedUp(id: item.uuid,
+                                                              pickedUp: false)
                                         }
                                         feedbackTrigger += 1
                                     }
@@ -256,7 +255,7 @@ struct PickupCodeListView: View {
                 }
                 .scrollContentBackground(.hidden)
                 .scrollEdgeFade()
-                .animation(.pickupSpring, value: codes.map(\.persistentModelID))
+                .animation(.pickupSpring, value: codes.map(\.uuid))
                 .animation(.pickupSpring, value: pending.count)
                 .animation(.pickupSpring, value: clipboardCandidates.map(\.code))
             }
@@ -290,10 +289,10 @@ struct PickupCodeListView: View {
                 AddPickupCodeView()
                     .presentationDragIndicator(.visible)
             }
-            .sensoryFeedback(.success, trigger: feedbackTrigger)
-            .sensoryFeedback(.selection, trigger: selectionFeedback)
+            .sensoryFeedbackCompat(.success, trigger: feedbackTrigger)
+            .sensoryFeedbackCompat(.selection, trigger: selectionFeedback)
             .animation(.pickupSpring, value: isSelecting)
-            .onChange(of: codes.map(\.persistentModelID)) { _, ids in
+            .onChangeCompat(of: codes.map(\.uuid)) { ids in
                 // 列表变化后剔除已不存在的勾选，避免计数虚高
                 selectedIDs.formIntersection(Set(ids))
             }
@@ -404,27 +403,27 @@ struct PickupCodeListView: View {
                     toggleSelection(item)
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: selectedIDs.contains(item.persistentModelID)
+                        Image(systemName: selectedIDs.contains(item.uuid)
                               ? "checkmark.circle.fill" : "circle")
                             .font(.title2)
-                            .foregroundStyle(selectedIDs.contains(item.persistentModelID)
+                            .foregroundStyle(selectedIDs.contains(item.uuid)
                                              ? AppPalette.accent : Color.secondary.opacity(0.5))
-                            .contentTransition(.symbolEffect(.replace))
+                            .symbolReplaceTransition()
                         PickupCodeRow(item: item)
                     }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(selectedIDs.contains(item.persistentModelID)
+                .accessibilityLabel(selectedIDs.contains(item.uuid)
                                     ? "取消选择 \(item.code)" : "选择 \(item.code)")
             } else {
                 NavigationLink {
-                    PickupCodeDetailView(item: item)
+                    PickupCodeDetailView(initialItem: item)
                 } label: {
                     PickupCodeRow(item: item)
                 }
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     Button(role: .destructive) {
-                        withAnimation(.pickupSpring) { modelContext.delete(item) }
+                        withAnimation(.pickupSpring) { store.delete(id: item.uuid) }
                         feedbackTrigger += 1
                     } label: {
                         Label("删除", systemImage: "trash")
@@ -460,10 +459,10 @@ struct PickupCodeListView: View {
 
     private func toggleSelection(_ item: PickupCode) {
         withAnimation(.pickupSpring) {
-            if selectedIDs.contains(item.persistentModelID) {
-                selectedIDs.remove(item.persistentModelID)
+            if selectedIDs.contains(item.uuid) {
+                selectedIDs.remove(item.uuid)
             } else {
-                selectedIDs.insert(item.persistentModelID)
+                selectedIDs.insert(item.uuid)
             }
         }
         selectionFeedback += 1
@@ -478,10 +477,7 @@ struct PickupCodeListView: View {
 
     private func batchMarkPickedUp() {
         withAnimation(.pickupSpring) {
-            for item in selectedItems where !item.isPickedUp {
-                item.isPickedUp = true
-                item.pickedUpAt = Date()
-            }
+            store.markPickedUp(ids: selectedIDs)
         }
         feedbackTrigger += 1
         exitSelecting()
@@ -491,7 +487,7 @@ struct PickupCodeListView: View {
     private func selectAll() {
         withAnimation(.pickupSpring) {
             isSelecting = true
-            selectedIDs = Set(codes.map(\.persistentModelID))
+            selectedIDs = Set(codes.map(\.uuid))
         }
         selectionFeedback += 1
     }
@@ -500,33 +496,27 @@ struct PickupCodeListView: View {
         withAnimation(.pickupSpring) {
             selectedIDs = allSelected
                 ? []
-                : Set(codes.map(\.persistentModelID))
+                : Set(codes.map(\.uuid))
         }
         selectionFeedback += 1
     }
 
     private func markAllPickedUp() {
         withAnimation(.pickupSpring) {
-            for item in pending {
-                item.isPickedUp = true
-                item.pickedUpAt = Date()
-            }
+            store.markAllPickedUp()
         }
         feedbackTrigger += 1
     }
 
-    private func requestDelete(_ ids: Set<PersistentIdentifier>) {
+    private func requestDelete(_ ids: Set<UUID>) {
         guard !ids.isEmpty else { return }
         deleteTargetIDs = ids
         showingBatchDeleteConfirm = true
     }
 
     private func batchDelete() {
-        let targets = codes.filter { deleteTargetIDs.contains($0.persistentModelID) }
         withAnimation(.pickupSpring) {
-            for item in targets {
-                modelContext.delete(item)
-            }
+            store.delete(ids: deleteTargetIDs)
         }
         deleteTargetIDs = []
         feedbackTrigger += 1
@@ -535,8 +525,7 @@ struct PickupCodeListView: View {
 
     private func markPickedUp(_ item: PickupCode) {
         withAnimation(.pickupSpring) {
-            item.isPickedUp = true
-            item.pickedUpAt = Date()
+            store.setPickedUp(id: item.uuid, pickedUp: true)
         }
         feedbackTrigger += 1
     }
@@ -614,7 +603,7 @@ struct PickupCodeListView: View {
 
     private func importClipboardCandidates() {
         AutoImport.insert(clipboardCandidates, rawText: clipboardRawText,
-                          into: modelContext, existing: codes)
+                          into: store)
         AutoImport.markImported(
             fingerprint: AutoImport.fingerprint(of: clipboardRawText))
         withAnimation(.pickupSpring) {

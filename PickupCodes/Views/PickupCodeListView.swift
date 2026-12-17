@@ -18,42 +18,19 @@ struct PickupCodeListView: View {
     @State private var deleteTargetIDs: Set<PersistentIdentifier> = []
     @State private var selectionFeedback = 0
 
-    /// 蓝色圆形添加按钮，嵌在整合玻璃胶囊内
-    private var addButton: some View {
-        Button {
-            showingAdd = true
-        } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 38, height: 38)
-                .background(Circle().fill(Color.blue))
-                .contentShape(Circle())
-        }
-        .buttonStyle(PressableScaleButtonStyle())
-        .accessibilityLabel("添加取件码")
-    }
-
-    /// 右上角整合按钮组：单个液态玻璃胶囊内含「…」菜单
-    /// 与蓝色添加按钮，细分隔线隔开，整体一个按钮组外观。
-    private var toolbarButtonGroup: some View {
-        HStack(spacing: 2) {
-            actionsMenu
-            Divider()
-                .frame(height: 24)
-            addButton
-        }
-        .padding(.horizontal, 5)
-        .padding(.vertical, 4)
-        .glassCapsuleGroup()
-    }
-
-    /// 首页操作整合菜单：圆形「…」玻璃按钮，点击后菜单以
-    /// 液态玻璃形变展开（iOS 26 系统 Menu morph），
-    /// 选择 / 全选 / 标记已取 / 删除全部收进这里，
-    /// 不再占用左上角与底部操作栏。菜单项按当前上下文启停。
+    /// 首页操作整合菜单：右上角只有一个圆形「…」玻璃按钮，
+    /// 点击后菜单以液态玻璃形变展开（iOS 26 系统 Menu morph）。
+    /// 添加取件码也收进菜单，不再外露蓝色圆形加号；
+    /// 选择 / 全选 / 标记已取 / 删除同样在这里，
+    /// 菜单项按当前上下文启停。列表为空时菜单仍可打开添加。
     private var actionsMenu: some View {
         Menu {
+            Button {
+                showingAdd = true
+            } label: {
+                Label("添加取件码", systemImage: "plus")
+            }
+            Divider()
             if isSelecting {
                 Button {
                     toggleSelecting()
@@ -87,11 +64,13 @@ struct PickupCodeListView: View {
                 } label: {
                     Label("选择", systemImage: "checkmark.circle")
                 }
+                .disabled(codes.isEmpty)
                 Button {
                     selectAll()
                 } label: {
                     Label("全选", systemImage: "checkmark.circle.fill")
                 }
+                .disabled(codes.isEmpty)
                 Divider()
                 Button {
                     markAllPickedUp()
@@ -104,18 +83,20 @@ struct PickupCodeListView: View {
                 } label: {
                     Label("删除全部", systemImage: "trash")
                 }
+                .disabled(codes.isEmpty)
             }
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(AppPalette.accent)
-                .frame(width: 40, height: 38)
-                .contentShape(Rectangle())
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .disabled(codes.isEmpty)
-        .opacity(codes.isEmpty ? 0.45 : 1)
+        // 玻璃加在 Menu 容器上（容器级 glassEffect circle），
+        // 不走 ButtonStyle，避免工具栏 Menu 吞掉玻璃只剩裸图标。
+        .glassCircle()
         .accessibilityLabel("更多操作")
     }
 
@@ -189,16 +170,16 @@ struct PickupCodeListView: View {
             }
             .navigationTitle(isSelecting ? "已选 \(selectedIDs.count) 项" : "取件码")
             .toolbar {
-                // 单个整合玻璃胶囊按钮组；隐藏工具栏共享玻璃底，
-                // 避免系统再套一层胶囊形成双层。
+                // 右上角只有一个圆形玻璃「…」按钮；隐藏工具栏共享
+                // 玻璃底，避免系统再套一层形成双层。
                 if #available(iOS 26, *) {
                     ToolbarItem(placement: .topBarTrailing) {
-                        toolbarButtonGroup
+                        actionsMenu
                     }
                     .sharedBackgroundVisibility(.hidden)
                 } else {
                     ToolbarItem(placement: .topBarTrailing) {
-                        toolbarButtonGroup
+                        actionsMenu
                     }
                 }
             }

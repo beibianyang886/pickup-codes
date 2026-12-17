@@ -112,24 +112,24 @@ struct AppBackground: View {
     }
 }
 
-/// 整合玻璃胶囊按钮组：单个胶囊内含多个按钮（如「…」菜单 + 添加）。
-/// 玻璃直接加在容器 View 上——上一版把 glassEffect 放在
-/// Menu 的 ButtonStyle 里，工具栏里的 Menu 不走 ButtonStyle
-/// 渲染 label，玻璃被系统吞掉，只剩裸图标。容器级 glassEffect
-/// 不依赖按钮样式，必显示；不用 interactive，避免整组高光
-/// 与内层按钮点击互相干扰，菜单 morph 由系统 Menu 自行完成。
-/// 低版本回退毛玻璃胶囊。
-struct GlassCapsuleGroupModifier: ViewModifier {
+/// 圆形玻璃按钮：右上角单个「…」菜单按钮。
+/// 玻璃直接加在容器 View 上——把 glassEffect 放在 Menu 的
+/// ButtonStyle 里时，工具栏里的 Menu 不走 ButtonStyle 渲染
+/// label，玻璃会被系统吞掉，只剩裸图标。容器级 glassEffect
+/// circle 不依赖按钮样式，必显示；不用 interactive，避免高光
+/// 与点击互相干扰，菜单 morph 由系统 Menu 自行完成。
+/// 低版本回退毛玻璃圆形。
+struct GlassCircleModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
             content
-                .glassEffect(.regular, in: .capsule)
+                .glassEffect(.regular, in: .circle)
         } else {
             content
-                .background(.ultraThinMaterial, in: Capsule())
+                .background(.ultraThinMaterial, in: Circle())
                 .overlay {
-                    Capsule()
+                    Circle()
                         .strokeBorder(Color.primary.opacity(0.08),
                                       lineWidth: 0.5)
                 }
@@ -139,8 +139,8 @@ struct GlassCapsuleGroupModifier: ViewModifier {
 }
 
 extension View {
-    func glassCapsuleGroup() -> some View {
-        modifier(GlassCapsuleGroupModifier())
+    func glassCircle() -> some View {
+        modifier(GlassCircleModifier())
     }
 }
 

@@ -11,6 +11,15 @@ enum WidgetShared {
     static var defaults: UserDefaults? {
         UserDefaults(suiteName: appGroupID)
     }
+
+    /// 当前进程是否真的拿到了 App Group 权限。
+    /// 注意：无 entitlement 时 suiteName 的写入/回读也可能成功
+    /// （落到本进程私有容器），主 App 与小组件各写各的、互不可见，
+    /// 所以不能只靠回读判断；共享容器 URL 为 nil 才是无权限的实据。
+    static var isAppGroupAvailable: Bool {
+        FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: appGroupID) != nil
+    }
 }
 
 struct WidgetPickupItem: Codable, Identifiable {
@@ -42,7 +51,8 @@ struct WidgetSnapshot: Codable {
     /// （小组件读不到数据，关于页会显示诊断状态）。
     @discardableResult
     func save() -> Bool {
-        guard let defaults = WidgetShared.defaults,
+        guard WidgetShared.isAppGroupAvailable,
+              let defaults = WidgetShared.defaults,
               let data = try? JSONEncoder().encode(self) else { return false }
         defaults.set(data, forKey: WidgetShared.snapshotKey)
         defaults.synchronize()

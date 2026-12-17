@@ -28,7 +28,7 @@
 - **滚动顶部渐变**：取消顶部分割线，内容滚到导航栏下方渐变透明。iOS 26 用系统 `scrollEdgeEffectStyle(.soft)`；低版本用自定义顶部渐变遮罩 + 隐藏导航栏背景/分割线（`UINavigationBarAppearance` 去 shadow）。列表、平台跳转、详情页均已应用。
 - **App 图标**：液态玻璃质感图标（渐变玻璃卡 + 包裹 + 二维码徽标），1024×1024 无透明通道，位于 `PickupCodes/Assets.xcassets/AppIcon.appiconset/`。
 - **参考实现**：借鉴 conorluddy/LiquidGlassReference、muhittincamdali/LiquidGlassKit 的原生 glassEffect + Material 回退写法，未引入第三方依赖；iOS 26 顶边只用系统 scroll edge 渐变、不叠手动遮罩，避免发灰。
-- **兼容（最低 iOS 16.0，按版本适配）**：主 App 与 Widget extension 部署目标均为 iOS 16.0。iOS 26 用真液态玻璃；17–25 用 `.ultraThinMaterial` 毛玻璃 + 系统 `sensoryFeedback` 触感 + symbolEffect 图标切换；16 为性能档（修复 iPhone 14 Pro Max / iOS 16 滑动掉帧）：卡片/背景/圆钮实色填充替代毛玻璃、去阴影/渐变/模糊光晕、动画改短 easeOut、开屏与平台页入场只淡入 + UIKit 触感回退 + 淡入淡出图标切换，17 与 26 效果不变。灵动岛 Live Activity 需 iOS 16.1+（16.0 跳过，保留桌面小组件与 24/48 小时超时推送）；小组件背景 17+ 用 `containerBackground`、16 用渐变背景兜底。编译需 iOS 26 SDK（Xcode 26+），故 Actions runner 为 macos-26（macos-15 默认 Xcode 16.4 不含 iOS 26 SDK）。
+- **兼容（最低 iOS 16.0，按版本适配）**：主 App 与 Widget extension 部署目标均为 iOS 16.0。iOS 26 用真液态玻璃；17–25 用 `.ultraThinMaterial` 毛玻璃 + 系统 `sensoryFeedback` 触感 + symbolEffect 图标切换；16 为性能档（修复 iPhone 14 Pro Max / iOS 16 滑动掉帧）：卡片/背景/圆钮实色填充替代毛玻璃、去阴影/渐变/模糊光晕、动画改短 easeOut、开屏与平台页入场只淡入 + UIKit 触感回退 + 淡入淡出图标切换，17 与 26 效果不变。全版本性能审计：列表派生集合每帧只算一次、行内双层玻璃减为单层、背景光晕改径向渐变、落盘与剪贴板解析移后台、同步去重、去掉整 TabView 动画与按压离屏滤镜。灵动岛 Live Activity 需 iOS 16.1+（16.0 跳过，保留桌面小组件与 24/48 小时超时推送）；小组件背景 17+ 用 `containerBackground`、16 用渐变背景兜底。编译需 iOS 26 SDK（Xcode 26+），故 Actions runner 为 macos-26（macos-15 默认 Xcode 16.4 不含 iOS 26 SDK）。
 - **数据层**：Codable JSON 文件存储（Application Support/PickupCodes/codes.json，原子写）+ ObservableObject Store，不再依赖 SwiftData。升级自旧 SwiftData 版时首次启动尝试只读迁移旧 `default.store`（SQLite 动态探测表/列）；迁移不到时从空列表开始，可用关于页备份 JSON 导入兜底——升级前建议先导出一份备份。
 
 ## 平台跳转 Scheme

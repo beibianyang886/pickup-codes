@@ -123,7 +123,6 @@ private struct PlatformIconCell: View {
         // iOS 16 入场简化：只淡入，无缩放/上浮/模糊错峰
         .scaleEffect(appeared || reduceMotion || isLegacyIOS16 ? 1 : 0.78)
         .offset(y: appeared || reduceMotion || isLegacyIOS16 ? 0 : 22)
-        .blur(radius: appeared || reduceMotion || isLegacyIOS16 ? 0 : 3)
         .onAppear {
             guard !appeared else { return }
             if reduceMotion {

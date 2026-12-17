@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import SwiftUI
 
 /// 取件码来源平台
 enum PickupPlatform: String, Codable, CaseIterable, Identifiable {
@@ -11,6 +12,18 @@ enum PickupPlatform: String, Codable, CaseIterable, Identifiable {
     case other = "其他"
 
     var id: String { rawValue }
+
+    /// 平台品牌色，用于液态玻璃 tint
+    var tintColor: Color {
+        switch self {
+        case .pinduoduo: return .red
+        case .taobao: return .orange
+        case .jd: return .red
+        case .douyin: return .purple
+        case .sms: return .green
+        case .other: return .blue
+        }
+    }
 
     var iconName: String {
         switch self {

@@ -18,6 +18,8 @@ struct PickupCodeListView: View {
     @State private var selectionFeedback = 0
     /// 搜索与筛选
     @State private var searchText = ""
+    @FocusState private var searchFocused: Bool
+    @Environment(\.colorScheme) private var colorScheme
     @State private var statusFilter: StatusFilter = .all
     @State private var platformFilter: PickupPlatform?
     /// 已取归档区默认折叠
@@ -161,6 +163,18 @@ struct PickupCodeListView: View {
         NavigationStack {
             ZStack {
                 AppBackground()
+                VStack(spacing: 0) {
+                    // 搜索 + 分类 chips 固定在顶部，不随列表滚动；
+                    // 背景透明与 App 背景融合，下方无分割线，
+                    // 列表内容滚入时靠顶部渐变渐隐。
+                    if !codes.isEmpty {
+                        VStack(spacing: 2) {
+                            searchBar
+                            filterChips
+                        }
+                        .padding(.top, 4)
+                        .padding(.bottom, 2)
+                    }
                 List {
                     if !clipboardCandidates.isEmpty {
                         Section {
@@ -255,17 +269,34 @@ struct PickupCodeListView: View {
                 }
                 .scrollContentBackground(.hidden)
                 .scrollEdgeFade()
+                .overlay(alignment: .top) {
+                    // 固定栏下方渐隐：内容滚到分类栏下时渐变透明，
+                    // 不用硬分割线
+                    LinearGradient(
+                        colors: [
+                            (colorScheme == .dark
+                                ? Color(red: 0.055, green: 0.060, blue: 0.075)
+                                : Color(red: 0.975, green: 0.980, blue: 0.990))
+                                .opacity(0.92),
+                            (colorScheme == .dark
+                                ? Color(red: 0.055, green: 0.060, blue: 0.075)
+                                : Color(red: 0.975, green: 0.980, blue: 0.990))
+                                .opacity(0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 30)
+                    .allowsHitTesting(false)
+                }
                 .animation(.pickupSpring, value: codes.map(\.uuid))
                 .animation(.pickupSpring, value: pending.count)
                 .animation(.pickupSpring, value: clipboardCandidates.map(\.code))
-            }
-            .navigationTitle(isSelecting ? "已选 \(selectedIDs.count) 项" : "取件码")
-            .searchable(text: $searchText, prompt: "搜索码 / 驿站 / 快递 / 平台")
-            .safeAreaInset(edge: .top) {
-                if !codes.isEmpty {
-                    filterChips
                 }
             }
+            .navigationTitle(isSelecting ? "已选 \(selectedIDs.count) 项" : "取件码")
+            // 导航栏不显示背景与底部分割线，滚动时保持渐变透明
+            .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 // 右上角只有一个「…」菜单按钮，玻璃圆与 morph
                 // 展开全部交给 iOS 26 系统工具栏。
@@ -302,6 +333,46 @@ struct PickupCodeListView: View {
                 checkClipboard()
             }
         }
+    }
+
+    /// 固定搜索框：与分类 chips 同属顶部固定栏，
+    /// 不用系统 searchable（滚动时会被导航栏收起/叠加分割线）。
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            TextField("搜索码 / 驿站 / 快递 / 平台", text: $searchText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($searchFocused)
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清除搜索")
+            }
+            if searchFocused {
+                Button("取消") {
+                    searchText = ""
+                    searchFocused = false
+                }
+                .font(.subheadline)
+                .foregroundStyle(AppPalette.accent)
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .glassCard(cornerRadius: 999)
+        .padding(.horizontal, 16)
+        .animation(.pickupSpring, value: searchFocused)
+        .animation(.pickupSpring, value: searchText.isEmpty)
     }
 
     /// 筛选 chips：状态（全部/待取/已取）+ 平台

@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 import UIKit
 
@@ -9,6 +10,14 @@ import UIKit
 /// 此时如实提示并引导打开 Releases 页登录查看。
 struct AboutView: View {
     @Environment(\.openURL) private var openURL
+    @Environment(\.modelContext) private var modelContext
+    @Query(sort: \PickupCode.createdAt, order: .reverse)
+    private var codes: [PickupCode]
+    @AppStorage(ReminderService.enabledKey)
+    private var reminderEnabled = true
+    @State private var showingExporter = false
+    @State private var showingImporter = false
+    @State private var backupMessage = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
     @State private var checking = false
@@ -28,12 +37,14 @@ struct AboutView: View {
                     VStack(spacing: 20) {
                         headerCard
                             .entrance(appeared, index: 0, reduceMotion: reduceMotion)
-                        systemCard
+                        settingsCard
                             .entrance(appeared, index: 1, reduceMotion: reduceMotion)
-                        noteCard
+                        systemCard
                             .entrance(appeared, index: 2, reduceMotion: reduceMotion)
-                        footer
+                        noteCard
                             .entrance(appeared, index: 3, reduceMotion: reduceMotion)
+                        footer
+                            .entrance(appeared, index: 4, reduceMotion: reduceMotion)
                     }
                     .padding(.horizontal, 20)
                     .padding(.vertical, 16)
@@ -55,6 +66,23 @@ struct AboutView: View {
             .onDisappear { appeared = false }
             .sheet(item: $pendingUpdate) { info in
                 UpdatePromptView(info: info)
+            }
+            .fileExporter(isPresented: $showingExporter,
+                          document: BackupDocument(
+                              data: BackupService.exportData(codes: codes)
+                                  ?? Data()),
+                          contentType: .json,
+                          defaultFilename: BackupService.exportFilename) { result in
+                switch result {
+                case .success:
+                    backupMessage = "已导出 \(codes.count) 条取件码。"
+                case .failure:
+                    backupMessage = "导出失败或已取消。"
+                }
+            }
+            .fileImporter(isPresented: $showingImporter,
+                          allowedContentTypes: [.json]) { result in
+                importBackup(result)
             }
         }
     }
@@ -169,6 +197,113 @@ struct AboutView: View {
         .glassCard(cornerRadius: 28)
     }
 
+
+    // MARK: - 设置卡：超时提醒 / 灵动岛 / 备份
+
+    private var settingsCard: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                Image(systemName: "bell.badge")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(AppPalette.accent)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("超时提醒与灵动岛")
+                        .font(.body.weight(.medium))
+                    Text("待取满 24 / 48 小时推送；灵动岛与锁屏显示待取")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle("", isOn: $reminderEnabled)
+                    .labelsHidden()
+                    .tint(AppPalette.accent)
+                    .onChange(of: reminderEnabled) { _, enabled in
+                        if enabled {
+                            ReminderService.requestAuthorizationIfNeeded()
+                        }
+                        ReminderService.sync(codes: codes)
+                    }
+            }
+            .padding(.vertical, 14)
+
+            Divider()
+
+            Button {
+                showingExporter = true
+            } label: {
+                settingsRow(icon: "square.and.arrow.up",
+                            title: "导出备份（JSON）",
+                            value: "\(codes.count) 条")
+            }
+            .buttonStyle(PressableScaleButtonStyle())
+            .disabled(codes.isEmpty)
+
+            Divider()
+
+            Button {
+                showingImporter = true
+            } label: {
+                settingsRow(icon: "square.and.arrow.down",
+                            title: "导入备份",
+                            value: "合并去重")
+            }
+            .buttonStyle(PressableScaleButtonStyle())
+
+            if !backupMessage.isEmpty {
+                Text(backupMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 14)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, 20)
+        .glassCard(cornerRadius: 28)
+        .animation(.pickupSpring, value: backupMessage)
+    }
+
+    private func settingsRow(icon: String, title: String,
+                             value: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(AppPalette.accent)
+                .frame(width: 28)
+            Text(title)
+                .font(.body.weight(.medium))
+                .foregroundStyle(Color.blue)
+            Spacer()
+            Text(value)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 14)
+        .contentShape(Rectangle())
+    }
+
+    private func importBackup(_ result: Result<URL, Error>) {
+        guard case .success(let url) = result else {
+            backupMessage = "导入已取消。"
+            return
+        }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url),
+              let outcome = BackupService.importData(
+                  data, into: modelContext, existing: codes)
+        else {
+            backupMessage = "导入失败：文件不是取件通备份 JSON。"
+            return
+        }
+        backupMessage = "导入完成：新增 \(outcome.added) 条，"
+            + "跳过重复 \(outcome.skipped) 条。"
+    }
+
     // MARK: - 系统卡
 
     private var systemCard: some View {
@@ -196,7 +331,7 @@ struct AboutView: View {
     // MARK: - 说明卡
 
     private var noteCard: some View {
-        Text("个人自用。取件码数据只保存在本机，不上传服务器；平台取件通过各平台 App 的公开 scheme 跳转，京东、抖音暂无取件码直达页，跳到订单 /「我的」页后手动查找。免费签名 7 天到期后需重新签名安装，数据保留。")
+        Text("个人自用。取件码数据只保存在本机，不上传服务器；平台取件通过各平台 App 的公开 scheme 跳转，京东、抖音暂无取件码直达页，跳到订单 /「我的」页后手动查找。桌面小组件与灵动岛需 App Group 权限，签名时请保留 entitlements。")
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .lineSpacing(4)

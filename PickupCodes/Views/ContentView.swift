@@ -85,6 +85,22 @@ struct ContentView: View {
         .sheet(item: $pendingUpdate) { info in
             UpdatePromptView(info: info)
         }
+        // 数据变化统一同步：超时提醒重排 + 小组件快照 + 灵动岛。
+        // 签名覆盖增删、标记已取/恢复、驿站变更，覆盖所有入口。
+        .onChange(of: codesSignature) { _, _ in
+            ReminderService.sync(codes: codes)
+        }
+        .task {
+            ReminderService.requestAuthorizationIfNeeded()
+            ReminderService.sync(codes: codes)
+        }
+    }
+
+    private var codesSignature: String {
+        codes.map {
+            "\($0.uuid.uuidString)|\($0.code)|\($0.station)"
+                + "|\($0.isPickedUp)|\($0.createdAt.timeIntervalSince1970)"
+        }.joined(separator: ";")
     }
 
     private func checkForUpdateOnLaunch() async {

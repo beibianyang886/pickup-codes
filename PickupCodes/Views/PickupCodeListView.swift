@@ -17,6 +17,18 @@ struct PickupCodeListView: View {
     /// 待确认删除的目标集合（多选删除与「删除全部」共用确认弹窗）
     @State private var deleteTargetIDs: Set<PersistentIdentifier> = []
     @State private var selectionFeedback = 0
+    /// 搜索与筛选
+    @State private var searchText = ""
+    @State private var statusFilter: StatusFilter = .all
+    @State private var platformFilter: PickupPlatform?
+    /// 已取归档区默认折叠
+    @State private var doneExpanded = false
+
+    enum StatusFilter: String, CaseIterable {
+        case all = "全部"
+        case pending = "待取"
+        case done = "已取"
+    }
 
     /// 首页操作整合菜单：右上角只有一个圆形「…」玻璃按钮，
     /// 点击后菜单以液态玻璃形变展开（iOS 26 系统 Menu morph）。
@@ -97,6 +109,48 @@ struct PickupCodeListView: View {
     private var pending: [PickupCode] { codes.filter { !$0.isPickedUp } }
     private var done: [PickupCode] { codes.filter { $0.isPickedUp } }
 
+    /// 搜索（码/驿站/快递/平台/备注）+ 平台筛选后的集合
+    private var filtered: [PickupCode] {
+        codes.filter { item in
+            if let platformFilter, item.platform != platformFilter {
+                return false
+            }
+            let query = searchText.trimmingCharacters(in: .whitespaces)
+            guard !query.isEmpty else { return true }
+            return [item.code, item.station, item.carrier,
+                    item.platform.rawValue, item.note]
+                .contains { $0.localizedCaseInsensitiveContains(query) }
+        }
+    }
+    private var filteredPending: [PickupCode] {
+        statusFilter == .done ? [] : filtered.filter { !$0.isPickedUp }
+    }
+    private var filteredDone: [PickupCode] {
+        statusFilter == .pending ? [] : filtered.filter { $0.isPickedUp }
+    }
+    /// 待取按驿站分组：组内保持时间倒序，组按最新一条排序，
+    /// 无驿站归「未标注」并放最后。
+    struct StationGroup: Identifiable {
+        var id: String { station }
+        let station: String
+        let items: [PickupCode]
+    }
+    private var pendingGroups: [StationGroup] {
+        let grouped = Dictionary(grouping: filteredPending) {
+            $0.station.isEmpty ? "未标注" : $0.station
+        }
+        return grouped.map { StationGroup(station: $0.key, items: $0.value) }
+            .sorted {
+                if $0.station == "未标注" { return false }
+                if $1.station == "未标注" { return true }
+                return ($0.items.first?.createdAt ?? .distantPast)
+                    > ($1.items.first?.createdAt ?? .distantPast)
+            }
+    }
+    private var isFiltering: Bool {
+        !searchText.isEmpty || statusFilter != .all || platformFilter != nil
+    }
+
     private var selectedItems: [PickupCode] {
         codes.filter { selectedIDs.contains($0.persistentModelID) }
     }
@@ -120,39 +174,83 @@ struct PickupCodeListView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                     }
 
-                    if pending.isEmpty && done.isEmpty {
+                    if codes.isEmpty {
                         Section {
                             emptyState
                                 .listRowBackground(Color.clear)
                                 .listRowSeparator(.hidden)
                         }
+                    } else if filteredPending.isEmpty && filteredDone.isEmpty {
+                        Section {
+                            VStack(spacing: 8) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.title2)
+                                    .foregroundStyle(.secondary)
+                                Text("没有符合条件的取件码")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 36)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                        }
                     }
 
-                    if !pending.isEmpty {
-                        Section("待取件（\(pending.count)）") {
-                            ForEach(pending) { item in
+                    // 待取按驿站分组，去一趟同站一次取完
+                    ForEach(pendingGroups) { group in
+                        Section {
+                            ForEach(group.items) { item in
                                 codeRow(item, leadingTitle: "已取",
                                         leadingIcon: "checkmark.circle",
                                         leadingTint: Color(red: 0.35, green: 0.55, blue: 0.43)) {
                                     markPickedUp(item)
                                 }
                             }
+                        } header: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "building.2")
+                                Text("\(group.station)（\(group.items.count)）")
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
                         }
                     }
 
-                    if !done.isEmpty {
-                        Section("已取件（\(done.count)）") {
-                            ForEach(done) { item in
-                                codeRow(item, leadingTitle: "恢复",
-                                        leadingIcon: "arrow.uturn.backward",
-                                        leadingTint: AppPalette.accent) {
-                                    withAnimation(.pickupSpring) {
-                                        item.isPickedUp = false
-                                        item.pickedUpAt = nil
+                    // 已取归档：默认折叠，筛选/搜索时自动展开
+                    if !filteredDone.isEmpty {
+                        Section {
+                            if doneExpanded || isFiltering {
+                                ForEach(filteredDone) { item in
+                                    codeRow(item, leadingTitle: "恢复",
+                                            leadingIcon: "arrow.uturn.backward",
+                                            leadingTint: AppPalette.accent) {
+                                        withAnimation(.pickupSpring) {
+                                            item.isPickedUp = false
+                                            item.pickedUpAt = nil
+                                        }
+                                        feedbackTrigger += 1
                                     }
-                                    feedbackTrigger += 1
                                 }
                             }
+                        } header: {
+                            Button {
+                                withAnimation(.pickupSpring) {
+                                    doneExpanded.toggle()
+                                }
+                                selectionFeedback += 1
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "archivebox")
+                                    Text("已取件（\(filteredDone.count)）")
+                                    Image(systemName: (doneExpanded || isFiltering)
+                                          ? "chevron.down" : "chevron.right")
+                                        .font(.caption2.weight(.bold))
+                                }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -163,6 +261,12 @@ struct PickupCodeListView: View {
                 .animation(.pickupSpring, value: clipboardCandidates.map(\.code))
             }
             .navigationTitle(isSelecting ? "已选 \(selectedIDs.count) 项" : "取件码")
+            .searchable(text: $searchText, prompt: "搜索码 / 驿站 / 快递 / 平台")
+            .safeAreaInset(edge: .top) {
+                if !codes.isEmpty {
+                    filterChips
+                }
+            }
             .toolbar {
                 // 右上角只有一个「…」菜单按钮，玻璃圆与 morph
                 // 展开全部交给 iOS 26 系统工具栏。
@@ -199,6 +303,53 @@ struct PickupCodeListView: View {
                 checkClipboard()
             }
         }
+    }
+
+    /// 筛选 chips：状态（全部/待取/已取）+ 平台
+    private var filterChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(StatusFilter.allCases, id: \.self) { filter in
+                    chip(title: filter.rawValue,
+                         selected: statusFilter == filter) {
+                        statusFilter = filter
+                    }
+                }
+                Divider().frame(height: 18)
+                chip(title: "全部平台", selected: platformFilter == nil) {
+                    platformFilter = nil
+                }
+                ForEach(PickupPlatform.allCases) { platform in
+                    chip(title: platform.rawValue,
+                         selected: platformFilter == platform) {
+                        platformFilter = platformFilter == platform
+                            ? nil : platform
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+        .animation(.pickupSpring, value: statusFilter)
+        .animation(.pickupSpring, value: platformFilter)
+    }
+
+    private func chip(title: String, selected: Bool,
+                      action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(.pickupSpring) { action() }
+            selectionFeedback += 1
+        } label: {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .foregroundStyle(selected ? Color.white : Color.primary)
+                .background(selected ? AppPalette.accent
+                                     : AppPalette.badge,
+                            in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     /// 精致空状态：玻璃圆徽 + 插画式排版

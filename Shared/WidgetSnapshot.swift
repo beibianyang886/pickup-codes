@@ -1,0 +1,60 @@
+import ActivityKit
+import Foundation
+
+/// 主 App 与桌面小组件共享的待取件快照。
+/// 本文件同时编进主 App 与 Widget extension 两个 target，
+/// 数据经 App Group 的 UserDefaults 传递（JSON 编码）。
+enum WidgetShared {
+    static let appGroupID = "group.com.chris.pickupcodes"
+    static let snapshotKey = "widget.pendingSnapshot"
+
+    static var defaults: UserDefaults? {
+        UserDefaults(suiteName: appGroupID)
+    }
+}
+
+struct WidgetPickupItem: Codable, Identifiable {
+    var id: String
+    var code: String
+    var station: String
+    var carrier: String
+    var platform: String
+    var createdAt: Date
+}
+
+struct WidgetSnapshot: Codable {
+    var pendingCount: Int
+    var items: [WidgetPickupItem]
+    var updatedAt: Date
+
+    static let empty = WidgetSnapshot(pendingCount: 0, items: [],
+                                      updatedAt: Date(timeIntervalSince1970: 0))
+
+    static func load() -> WidgetSnapshot {
+        guard let data = WidgetShared.defaults?.data(forKey: WidgetShared.snapshotKey),
+              let snapshot = try? JSONDecoder().decode(WidgetSnapshot.self, from: data)
+        else { return .empty }
+        return snapshot
+    }
+
+    func save() {
+        guard let data = try? JSONEncoder().encode(self) else { return }
+        WidgetShared.defaults?.set(data, forKey: WidgetShared.snapshotKey)
+    }
+}
+
+
+/// 灵动岛 / 锁屏 Live Activity 属性，主 App 与 Widget extension 共用。
+struct PickupActivityAttributes: ActivityAttributes {
+    struct ContentState: Codable, Hashable {
+        /// 待取数量
+        var pendingCount: Int
+        /// 最近一条取件码
+        var nearestCode: String
+        var nearestStation: String
+        /// 最早一条待取件的添加时间（已等待时长由系统计时文本渲染）
+        var oldestCreatedAt: Date
+        /// 是否已有超过 24 小时的待取件
+        var hasOverdue: Bool
+    }
+}

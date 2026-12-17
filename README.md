@@ -1,4 +1,4 @@
-# 取件码 PickupCodes
+# 取件通 PickupCodes
 
 集合各平台快递取件码的 iOS App，并可一键跳转各平台取件码页。个人自用。
 
@@ -13,6 +13,11 @@
 - **自动识别（快捷指令）**：「自动识别」Tab 有引导页。iOS 禁止 App 直接读短信收件箱，靠快捷指令自动化（信息包含「取件码」触发 → URL 编码 → 打开 `pickupcodes://import?text=...`）把短信送进 App 自动解析入库；也可分享短信到快捷指令导入。未做分享扩展：需 App Group + 第二个 target，免费 Apple ID / AltStore 重签易失效，URL scheme 更稳。
 - **平台跳转**：拼多多 / 菜鸟 / 淘宝 / 京东 / 抖音以各平台 App 图标平铺（类似主屏幕图标排布，不用液态玻璃大卡片），点图标一键跳取件码页，没装 App 时打开网页版。
 - **关于页**：独立「关于」Tab（info.circle），大圆角分组卡样式：取件通图标/名称/副标题、GitHub 仓库跳转（https://github.com/beibianyang886/pickup-codes）、检查更新（build 号与 Release 的 `build-N` 对应，打包时由 workflow 注入 run number；仓库为 Private，未登录时 GitHub API 检测不到最新版，会提示登录后到 Releases 页查看）、支持的系统与当前 iOS 版本、说明卡，底部 Version / Developed by Chris。
+- **超时提醒 + 灵动岛**：待取件码添加满 24 小时本地推送提醒、满 48 小时再提醒一次（文案含取件码与驿站，标记已取/删除自动取消）；有待取件时启动 Live Activity，灵动岛（展开/紧凑/最小）与锁屏显示待取数量、最近取件码、已等待时长与超 24 小时状态，全部取完自动结束。关于页可开关（默认开，首次请求通知授权；灵动岛需系统设置允许「实时活动」）。
+- **桌面小组件**：小/中尺寸显示待取数量与最近取件码（中尺寸最多 3 条），无待取时显示完成状态；数据经 App Group `group.com.chris.pickupcodes` 快照共享，主 App 数据变化即刷新。Widget 与 Live Activity 共用 `PickupCodesWidget` extension（Bundle ID `com.chris.pickupcodes.widget`）。
+- **搜索与筛选**：首页搜索框匹配码/驿站/快递/平台/备注；筛选 chips 按状态（全部/待取/已取）与平台过滤；已取件默认折叠为归档区，点组头展开，搜索/筛选时自动展开。
+- **同驿站分组**：待取列表按驿站分组（组头驿站名 + 数量），无驿站归「未标注」放最后，去一趟同站一次取完。
+- **备份导出/导入**：关于页导出全部取件码为 JSON（选保存位置），导入 JSON 合并去重（同 uuid 或同码+同站+同创建时间跳过），含全部字段与时间。
 - **更新弹窗**：冷启动自动检查更新（开屏后），发现新版弹窗写明新版本号、更新内容（GitHub Release 正文，workflow 发布时写入本次 commit message）和当前版本，「去下载」跳 Releases 页、「稍后再说」关闭，同一版本只弹一次；关于页手动检查不受限、同样弹窗展示。仓库为 Private 时 API 返回 404，自动检查静默不打扰。
 
 ## 液态玻璃与精致交互（iOS 26）
@@ -46,10 +51,9 @@
 
 ## 签名安装
 
-未签名 IPA 不能直接安装，用 AltStore / SideStore 以自己的 Apple ID 签名安装：
+未签名 IPA 不能直接安装，用自己的证书签名安装（Chris 有开发者证书）。注意小组件/灵动岛依赖 App Group：签名时主 App 与 Widget extension 都要保留 `group.com.chris.pickupcodes` 的 entitlements，且开发者账号需注册该 App Group 并给两个 App ID 开启 App Groups capability，否则小组件读不到数据（主 App 与提醒不受影响）。
 
-- 免费 Apple ID 签名 **7 天过期**，需定期续签（AltStore/SideStore 可自动续签，需同一 Wi-Fi 或开 VPN 刷新）。
-- 有付费开发者账号可用自己的证书重签，有效期一年。
+- 免费 Apple ID 签名 7 天过期且 extension/App Group 易失效；开发者证书签名有效期一年。
 
 ## 限制
 

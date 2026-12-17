@@ -53,6 +53,9 @@ enum PickupPlatform: String, Codable, CaseIterable, Identifiable {
 /// 一条取件码记录
 @Model
 final class PickupCode {
+    /// 稳定标识：超时提醒通知 ID、备份去重、小组件快照共用。
+    /// 带默认值，旧数据轻量迁移自动补齐。
+    var uuid: UUID = UUID()
     /// 取件码本身，如 "8-2-3456"、"123456"
     var code: String
     /// 驿站 / 网点 / 快递柜名称
@@ -83,6 +86,7 @@ final class PickupCode {
          platform: PickupPlatform = .other,
          note: String = "",
          rawText: String = "") {
+        self.uuid = UUID()
         self.code = code
         self.station = station
         self.carrier = carrier

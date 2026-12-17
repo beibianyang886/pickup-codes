@@ -1,0 +1,235 @@
+import ActivityKit
+import SwiftUI
+import WidgetKit
+
+/// 取件通桌面小组件 + 灵动岛 Live Activity。
+/// 数据读 App Group 快照（主 App 数据变化时写入并 reload）。
+@main
+struct PickupCodesWidgetBundle: WidgetBundle {
+    var body: some Widget {
+        PickupCodesWidget()
+        PickupLiveActivityWidget()
+    }
+}
+
+// MARK: - 桌面小组件
+
+struct PickupEntry: TimelineEntry {
+    let date: Date
+    let snapshot: WidgetSnapshot
+}
+
+struct PickupTimelineProvider: TimelineProvider {
+    func placeholder(in context: Context) -> PickupEntry {
+        PickupEntry(date: Date(), snapshot: .empty)
+    }
+
+    func getSnapshot(in context: Context,
+                     completion: @escaping (PickupEntry) -> Void) {
+        completion(PickupEntry(date: Date(), snapshot: .load()))
+    }
+
+    func getTimeline(in context: Context,
+                     completion: @escaping (Timeline<PickupEntry>) -> Void) {
+        let entry = PickupEntry(date: Date(), snapshot: .load())
+        // 主 App 数据变化时主动 reload；每小时兜底刷新一次等待时长
+        let next = Calendar.current.date(byAdding: .hour, value: 1, to: Date())
+            ?? Date().addingTimeInterval(3600)
+        completion(Timeline(entries: [entry], policy: .after(next)))
+    }
+}
+
+struct PickupCodesWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "PickupCodesWidget",
+                            provider: PickupTimelineProvider()) { entry in
+            PickupWidgetView(entry: entry)
+        }
+        .configurationDisplayName("待取件")
+        .description("显示待取数量和最近的取件码")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+struct PickupWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: PickupEntry
+
+    private var snapshot: WidgetSnapshot { entry.snapshot }
+    private var accent: Color { Color(red: 0.25, green: 0.36, blue: 0.52) }
+
+    var body: some View {
+        Group {
+            if snapshot.pendingCount == 0 {
+                emptyView
+            } else if family == .systemSmall {
+                smallView
+            } else {
+                mediumView
+            }
+        }
+        .containerBackground(for: .widget) {
+            LinearGradient(colors: [Color(red: 0.96, green: 0.97, blue: 0.99),
+                                    Color(red: 0.90, green: 0.93, blue: 0.97)],
+                           startPoint: .topLeading,
+                           endPoint: .bottomTrailing)
+        }
+    }
+
+    private var emptyView: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.title)
+                .foregroundStyle(Color(red: 0.35, green: 0.55, blue: 0.43))
+            Text("没有待取件")
+                .font(.subheadline.weight(.medium))
+            Text("取件通")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var smallView: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Image(systemName: "shippingbox.fill")
+                    .foregroundStyle(accent)
+                Text("待取 \(snapshot.pendingCount)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if let first = snapshot.items.first {
+                Text(first.code)
+                    .font(.system(.title2, design: .monospaced).bold())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text(first.station.isEmpty ? first.platform : first.station)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var mediumView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: "shippingbox.fill")
+                    .foregroundStyle(accent)
+                Text("待取件 \(snapshot.pendingCount) 个")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("取件通")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(snapshot.items.prefix(3)) { item in
+                HStack(spacing: 8) {
+                    Text(item.code)
+                        .font(.system(.body, design: .monospaced).bold())
+                        .lineLimit(1)
+                    Spacer()
+                    Text(item.station.isEmpty ? item.platform : item.station)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            if snapshot.pendingCount > 3 {
+                Text("还有 \(snapshot.pendingCount - 3) 个…")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - 灵动岛 Live Activity
+
+struct PickupLiveActivityWidget: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: PickupActivityAttributes.self) { context in
+            // 锁屏 / 横幅
+            HStack(spacing: 14) {
+                Image(systemName: context.state.hasOverdue
+                      ? "exclamationmark.circle.fill" : "shippingbox.fill")
+                    .font(.title2)
+                    .foregroundStyle(context.state.hasOverdue
+                                     ? Color(red: 0.72, green: 0.42, blue: 0.24)
+                                     : Color(red: 0.25, green: 0.36, blue: 0.52))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("待取 \(context.state.pendingCount) 个 · \(context.state.nearestCode)")
+                        .font(.headline)
+                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        if !context.state.nearestStation.isEmpty {
+                            Text(context.state.nearestStation)
+                        }
+                        Text("已等待")
+                        Text(context.state.oldestCreatedAt, style: .timer)
+                            .monospacedDigit()
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                }
+                Spacer()
+            }
+            .padding()
+            .activityBackgroundTint(Color(red: 0.94, green: 0.96, blue: 0.98))
+            .activitySystemActionForegroundColor(
+                Color(red: 0.25, green: 0.36, blue: 0.52))
+        } dynamicIsland: { context in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    Label("\(context.state.pendingCount)",
+                          systemImage: "shippingbox.fill")
+                        .font(.headline)
+                        .foregroundStyle(Color(red: 0.62, green: 0.72, blue: 0.86))
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    Text(context.state.oldestCreatedAt, style: .timer)
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: 64)
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(context.state.nearestCode)
+                            .font(.system(.title3, design: .monospaced).bold())
+                        HStack(spacing: 6) {
+                            if !context.state.nearestStation.isEmpty {
+                                Text(context.state.nearestStation)
+                            }
+                            if context.state.hasOverdue {
+                                Text("已超 24 小时")
+                                    .foregroundStyle(
+                                        Color(red: 0.85, green: 0.55, blue: 0.35))
+                            }
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } compactLeading: {
+                Image(systemName: "shippingbox.fill")
+                    .foregroundStyle(Color(red: 0.62, green: 0.72, blue: 0.86))
+            } compactTrailing: {
+                Text("\(context.state.pendingCount)")
+                    .font(.caption.bold())
+                    .foregroundStyle(context.state.hasOverdue
+                                     ? Color(red: 0.85, green: 0.55, blue: 0.35)
+                                     : .primary)
+            } minimal: {
+                Image(systemName: context.state.hasOverdue
+                      ? "exclamationmark.circle.fill" : "shippingbox.fill")
+                    .foregroundStyle(Color(red: 0.62, green: 0.72, blue: 0.86))
+            }
+        }
+    }
+}

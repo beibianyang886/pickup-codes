@@ -18,6 +18,7 @@ struct AboutView: View {
     @State private var showingExporter = false
     @State private var showingImporter = false
     @State private var backupMessage = ""
+    @State private var qqCopied = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
     @State private var checking = false
@@ -43,8 +44,10 @@ struct AboutView: View {
                             .entrance(appeared, index: 2, reduceMotion: reduceMotion)
                         noteCard
                             .entrance(appeared, index: 3, reduceMotion: reduceMotion)
-                        footer
+                        feedbackCard
                             .entrance(appeared, index: 4, reduceMotion: reduceMotion)
+                        footer
+                            .entrance(appeared, index: 5, reduceMotion: reduceMotion)
                     }
                     .padding(.horizontal, 20)
                     .padding(.vertical, 16)
@@ -338,6 +341,107 @@ struct AboutView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(20)
             .glassCard(cornerRadius: 28)
+    }
+
+    // MARK: - 意见反馈卡
+
+    private var feedbackCard: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                Image(systemName: "envelope")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(AppPalette.accent)
+                    .frame(width: 28)
+                Text("意见反馈")
+                    .font(.body.weight(.semibold))
+                Spacer()
+            }
+            .padding(.vertical, 14)
+
+            Divider()
+
+            Button {
+                let subject = "取件通反馈"
+                    .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)
+                    ?? ""
+                if let url = URL(string: "mailto:beibianyang886@gmail.com?subject=\(subject)") {
+                    openURL(url)
+                }
+            } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "envelope.fill")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(AppPalette.accent)
+                        .frame(width: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Bug 反馈邮箱")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(Color.blue)
+                        Text("beibianyang886@gmail.com")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "arrow.up.forward")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.vertical, 14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableScaleButtonStyle())
+
+            Divider()
+
+            Button {
+                // 跳转 QQ 聊天（需对方开启临时会话）；打不开则复制号码兜底
+                if let url = URL(string: "mqq://im/chat?chat_type=wpa&uin=3620633604&version=1&src_type=web") {
+                    openURL(url) { accepted in
+                        if !accepted {
+                            UIPasteboard.general.string = "3620633604"
+                            qqCopied = true
+                            Task {
+                                try? await Task.sleep(for: .seconds(2))
+                                qqCopied = false
+                            }
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "bubble.left.and.bubble.right")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(AppPalette.accent)
+                        .frame(width: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("QQ")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(Color.blue)
+                        Text("3620633604")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text(qqCopied ? "已复制" : "点击跳转")
+                        .font(.subheadline)
+                        .foregroundStyle(qqCopied ? AppPalette.accent : .secondary)
+                }
+                .padding(.vertical, 14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableScaleButtonStyle())
+
+            Divider()
+
+            Text("感谢每一位支持取件通的用户 ❤️")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, 14)
+        }
+        .padding(.horizontal, 20)
+        .glassCard(cornerRadius: 28)
+        .animation(.pickupSpring, value: qqCopied)
     }
 
     // MARK: - 底部居中灰字

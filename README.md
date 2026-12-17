@@ -12,7 +12,7 @@
 - **自动识别（剪贴板）**：复制取件短信后打开 App，自动识别并弹出卡片（显示取件码/驿站/平台），点「导入」即入库；剪贴板内容没变不重复读、已导入/已忽略的短信按指纹去重不重复弹，尽量减少系统粘贴弹窗。
 - **自动识别（快捷指令）**：「自动识别」Tab 有引导页。iOS 禁止 App 直接读短信收件箱，靠快捷指令自动化（信息包含「取件码」触发 → URL 编码 → 打开 `pickupcodes://import?text=...`）把短信送进 App 自动解析入库；也可分享短信到快捷指令导入。未做分享扩展：需 App Group + 第二个 target，免费 Apple ID / AltStore 重签易失效，URL scheme 更稳。
 - **平台跳转**：拼多多 / 菜鸟 / 淘宝 / 京东 / 抖音以各平台 App 图标平铺（类似主屏幕图标排布，不用液态玻璃大卡片），点图标一键跳取件码页，没装 App 时打开网页版。
-- **关于页**：独立「关于」Tab（info.circle），大圆角分组卡样式：取件通图标/名称/副标题、GitHub 仓库跳转（https://github.com/beibianyang886/pickup-codes）、检查更新（build 号与 Release 的 `build-N` 对应，打包时由 workflow 注入 run number；仓库为 Private，未登录时 GitHub API 检测不到最新版，会提示登录后到 Releases 页查看）、支持的系统与当前 iOS 版本、说明卡，底部 Version / Developed by Chris。
+- **关于页**：独立「关于」Tab（info.circle），大圆角分组卡样式：取件通图标/名称/副标题、GitHub 仓库跳转（https://github.com/beibianyang886/pickup-codes）、检查更新（build 号与 Release 的 `build-N` 对应，打包时由 workflow 注入 run number；仓库为 Private，未登录时 GitHub API 检测不到最新版，会提示登录后到 Releases 页查看）、支持的系统与当前 iOS 版本、说明卡，意见反馈卡（Bug 反馈邮箱 beibianyang886@gmail.com 点击发邮件、QQ 3620633604 点击复制、感谢文案），底部 Version / Developed by Chris。
 - **超时提醒 + 灵动岛**：待取件码添加满 24 小时本地推送提醒、满 48 小时再提醒一次（文案含取件码与驿站，标记已取/删除自动取消）；有待取件时启动 Live Activity，灵动岛（展开/紧凑/最小）与锁屏显示待取数量、最近取件码、已等待时长与超 24 小时状态，全部取完自动结束。关于页可开关（默认开，首次请求通知授权；灵动岛需系统设置允许「实时活动」）。
 - **桌面小组件**：小/中尺寸显示待取数量与最近取件码（中尺寸最多 3 条），无待取时显示完成状态；数据经 App Group `group.com.chris.pickupcodes` 快照共享，主 App 数据变化即刷新。Widget 与 Live Activity 共用 `PickupCodesWidget` extension（Bundle ID `com.chris.pickupcodes.widget`）。
 - **搜索与筛选**：首页搜索框匹配码/驿站/快递/平台/备注；筛选 chips 按状态（全部/待取/已取）与平台过滤；已取件默认折叠为归档区，点组头展开，搜索/筛选时自动展开。

@@ -8,8 +8,10 @@ import UIKit
 /// - iOS 17–25：回退到 `.ultraThinMaterial` 毛玻璃卡片与 bordered 按钮，
 ///   视觉接近但不是真液态玻璃；触感走系统 sensoryFeedback，
 ///   图标切换走 symbolEffect replace。
-/// - iOS 16：基础毛玻璃（`.thinMaterial` + 更明显的描边/阴影保证层次），
-///   触感回退 UIKit feedback generator，图标切换回退淡入淡出。
+/// - iOS 16：性能优先（iPhone 14 Pro Max / iOS 16 用户反馈滑动掉帧）：
+///   卡片/背景/圆钮全部实色填充，不用毛玻璃材质、不叠阴影/渐变/模糊光晕，
+///   动画改短 easeOut、开屏与入场简化；触感回退 UIKit feedback
+///   generator，图标切换回退淡入淡出。17+ 与 26 效果不变。
 /// 所有 iOS 26 API 都只出现在 `#available(iOS 26, *)` 分支内，
 /// 部署目标 iOS 16.0，编译需 iOS 26 SDK（Xcode 26+）。
 /// 全 App 统一的中性配色：浅灰蓝 / 深灰为主，低饱和蓝灰只做小面积强调。
@@ -29,12 +31,26 @@ enum AppPalette {
             : UIColor(red: 0.975, green: 0.980, blue: 0.990, alpha: 1)
     })
 
+    /// iOS 16 卡片实色底（替代 thinMaterial 毛玻璃，避免列表每行
+    /// 实时模糊采样导致滑动掉帧）；与背景拉开一档保证层次。
+    static let cardSolid = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.13, green: 0.14, blue: 0.17, alpha: 1)
+            : UIColor(white: 1, alpha: 1)
+    })
+
     /// 中性图标徽底色
     static let badge = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(white: 1, alpha: 0.10)
             : UIColor(red: 0.36, green: 0.43, blue: 0.55, alpha: 0.10)
     })
+}
+
+/// 是否 iOS 16（性能降级档）：实色替代毛玻璃、去阴影/渐变/模糊。
+var isLegacyIOS16: Bool {
+    if #available(iOS 17, *) { return false }
+    return true
 }
 
 extension View {
@@ -77,11 +93,13 @@ extension View {
                         .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
                 }
         } else {
-            // iOS 16 基础毛玻璃：材质略厚 + 描边/阴影补层次
+            // iOS 16 性能档：实色卡片 + 描边，无毛玻璃实时模糊、
+            // 无阴影（列表每行曾叠两层 thinMaterial + 两层阴影，
+            // 是滑动掉帧主因）；tint 只做一层廉价实色叠加。
             self
                 .background {
                     RoundedRectangle(cornerRadius: cornerRadius)
-                        .fill(.thinMaterial)
+                        .fill(AppPalette.cardSolid)
                         .overlay {
                             if let tint {
                                 RoundedRectangle(cornerRadius: cornerRadius)
@@ -91,9 +109,8 @@ extension View {
                 }
                 .overlay {
                     RoundedRectangle(cornerRadius: cornerRadius)
-                        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.8)
+                        .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.8)
                 }
-                .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
         }
     }
 
@@ -120,6 +137,17 @@ struct AppBackground: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        if isLegacyIOS16 {
+            // iOS 16：纯实色背景，去渐变与大模糊光晕
+            // （blur 110 的离屏渲染在滚动时持续吃 GPU）。
+            AppPalette.backgroundTop
+                .ignoresSafeArea()
+        } else {
+            gradientBackground
+        }
+    }
+
+    private var gradientBackground: some View {
         ZStack {
             LinearGradient(
                 colors: colorScheme == .dark
@@ -153,7 +181,7 @@ struct GlassCircleModifier: ViewModifier {
         if #available(iOS 26, *) {
             content
                 .glassEffect(.regular, in: .circle)
-        } else {
+        } else if #available(iOS 17, *) {
             content
                 .background(.ultraThinMaterial, in: Circle())
                 .overlay {
@@ -162,6 +190,15 @@ struct GlassCircleModifier: ViewModifier {
                                       lineWidth: 0.5)
                 }
                 .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+        } else {
+            // iOS 16：实色圆钮，无毛玻璃、无阴影
+            content
+                .background(AppPalette.cardSolid, in: Circle())
+                .overlay {
+                    Circle()
+                        .strokeBorder(Color.primary.opacity(0.10),
+                                      lineWidth: 0.8)
+                }
         }
     }
 }
@@ -178,23 +215,29 @@ struct PressableScaleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
-            .brightness(configuration.isPressed ? 0.04 : 0)
-            .animation(.spring(response: 0.28, dampingFraction: 0.62),
+            // brightness 是离屏滤镜，iOS 16 关掉
+            .brightness(!isLegacyIOS16 && configuration.isPressed ? 0.04 : 0)
+            .animation(isLegacyIOS16
+                           ? .easeOut(duration: 0.15)
+                           : .spring(response: 0.28, dampingFraction: 0.62),
                        value: configuration.isPressed)
     }
 }
 
 extension Animation {
-    /// 全 App 统一的精致弹性动画
+    /// 全 App 统一的精致弹性动画；iOS 16 改短 easeOut，
+    /// 减少列表增删/筛选时的动画帧负担。
     static var pickupSpring: Animation {
-        .spring(response: 0.42, dampingFraction: 0.78)
+        isLegacyIOS16 ? .easeOut(duration: 0.2)
+                      : .spring(response: 0.42, dampingFraction: 0.78)
     }
 }
 
 /// 滚动顶部渐变：取消顶部分割线，内容滚到导航栏下时渐变透明。
 /// - iOS 26：系统 scrollEdgeEffectStyle(.soft) 玻璃渐变边缘。
-/// - iOS 16–25：隐藏导航栏背景/分割线 + 自定义顶部渐变遮罩
+/// - iOS 17–25：隐藏导航栏背景/分割线 + 自定义顶部渐变遮罩
 ///   （深/浅色自适应，从半透明到全透明，不拦截触摸）。
+/// - iOS 16：只隐藏导航栏背景/分割线，不叠渐变遮罩（性能）。
 struct ScrollEdgeFadeModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
 
@@ -203,6 +246,9 @@ struct ScrollEdgeFadeModifier: ViewModifier {
         if #available(iOS 26, *) {
             content
                 .scrollEdgeEffectStyle(.soft, for: .top)
+        } else if isLegacyIOS16 {
+            content
+                .toolbarBackground(.hidden, for: .navigationBar)
         } else {
             content
                 .toolbarBackground(.hidden, for: .navigationBar)

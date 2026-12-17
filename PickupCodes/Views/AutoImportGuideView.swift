@@ -14,6 +14,7 @@ struct AutoImportGuideView: View {
     @State private var clipboardMessage = ""
     @State private var feedbackTrigger = 0
     @State private var copiedTemplate = false
+    @State private var showingOnboarding = false
 
     private let urlTemplate = "pickupcodes://import?text="
 
@@ -34,6 +35,9 @@ struct AutoImportGuideView: View {
             }
             .navigationTitle("自动识别")
             .sensoryFeedbackCompat(.success, trigger: feedbackTrigger)
+            .fullScreenCover(isPresented: $showingOnboarding) {
+                OnboardingView { showingOnboarding = false }
+            }
         }
     }
 
@@ -93,6 +97,14 @@ struct AutoImportGuideView: View {
             Text("注意：自动化运行时会切到本 App 显示导入结果，这是 iOS 的限制；不想被打扰时可只用上面的复制识别。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            Button {
+                showingOnboarding = true
+            } label: {
+                Label("配置教程（图文一步一页）", systemImage: "photo.on.rectangle.angled")
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+            }
+            .glassButton(tint: AppPalette.accent)
         }
     }
 

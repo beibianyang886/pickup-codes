@@ -71,7 +71,7 @@ struct PlatformJumpView: View {
                             .scaledToFill()
                             .frame(width: 68, height: 68)
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
+                            .shadow(color: .black.opacity(0.10), radius: 5, y: 2)
                         Text(target.name)
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.primary)

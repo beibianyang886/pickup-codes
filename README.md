@@ -13,7 +13,7 @@
 
 ## 液态玻璃与精致交互（iOS 26）
 
-- **液态玻璃**：iOS 26 上取件码卡片、详情大字码容器使用系统 Liquid Glass（`.glassEffect()` / `.buttonStyle(.glass/.glassProminent)`）；平台取件页五个按钮改用平台 App 图标平铺，不用玻璃效果，带平台色 tint；Tab 栏、工具栏、Sheet 由系统自动采用液态玻璃。柔和渐变背景衬托玻璃折射，取件码大字保持高对比可读。
+- **液态玻璃**：iOS 26 上取件码卡片、详情大字码容器使用系统 Liquid Glass（`.glassEffect()` / `.buttonStyle(.glass/.glassProminent)`）；平台取件页五个按钮改用平台 App 图标平铺，不用玻璃效果；Tab 栏、工具栏、Sheet 由系统自动采用液态玻璃。配色统一为中性色系（浅色近白到浅灰蓝、深色深灰），卡片为中性玻璃，平台色只保留在小图标 / 标签点缀，取件码大字保持高对比可读。
 - **精致交互**：玻璃按钮按压形变与高光跟随（`.interactive()`）、卡片出现/标记已取/列表增删的 spring 弹性动画、滑动操作全滑、复制成功与标记已取的触感反馈（`sensoryFeedback`）、Tab 切换动画与轻触感、详情页大字码入场弹性动画、平台按钮错峰入场、空状态玻璃圆徽插画式排版。
 - **滚动顶部渐变**：取消顶部分割线，内容滚到导航栏下方渐变透明。iOS 26 用系统 `scrollEdgeEffectStyle(.soft)`；低版本用自定义顶部渐变遮罩 + 隐藏导航栏背景/分割线（`UINavigationBarAppearance` 去 shadow）。列表、平台跳转、详情页均已应用。
 - **App 图标**：液态玻璃质感图标（渐变玻璃卡 + 包裹 + 二维码徽标），1024×1024 无透明通道，位于 `PickupCodes/Assets.xcassets/AppIcon.appiconset/`。

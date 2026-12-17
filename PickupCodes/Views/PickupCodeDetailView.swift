@@ -36,13 +36,19 @@ struct PickupCodeDetailView: View {
         }
     }
 
-    /// 大字码玻璃容器：入场弹性缩放，平台色 tint 高光
+    /// 大字码玻璃容器：入场弹性缩放，中性玻璃，平台只以小图标 + 标签点缀
     @ViewBuilder
     private var codeCard: some View {
-        let content = VStack(spacing: 8) {
-            Text(item.platform.rawValue)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
+        let content = VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                PlatformIconView(platform: item.platform,
+                                 station: item.station,
+                                 size: 28,
+                                 muted: item.isPickedUp)
+                Text(item.platform.rawValue)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
             Text(item.code)
                 .font(.system(size: 56, weight: .bold, design: .monospaced))
                 .minimumScaleFactor(0.4)
@@ -66,12 +72,10 @@ struct PickupCodeDetailView: View {
         Group {
             if #available(iOS 26, *) {
                 GlassEffectContainer(spacing: 12) {
-                    content.glassCard(cornerRadius: 28,
-                                      tint: item.isPickedUp ? nil : item.platform.tintColor)
+                    content.glassCard(cornerRadius: 28)
                 }
             } else {
-                content.glassCard(cornerRadius: 28,
-                                  tint: item.isPickedUp ? nil : item.platform.tintColor)
+                content.glassCard(cornerRadius: 28)
             }
         }
         .scaleEffect(appeared ? 1 : 0.88)
@@ -97,7 +101,7 @@ struct PickupCodeDetailView: View {
                     .padding(.vertical, 6)
                     .contentTransition(.symbolEffect(.replace))
             }
-            .glassButton(tint: item.platform.tintColor)
+            .glassButton(tint: AppPalette.accent)
 
             Button {
                 withAnimation(.pickupSpring) {
@@ -112,7 +116,7 @@ struct PickupCodeDetailView: View {
                     .padding(.vertical, 6)
                     .contentTransition(.symbolEffect(.replace))
             }
-            .glassButton(prominent: true, tint: .green)
+            .glassButton(prominent: true, tint: AppPalette.accent)
         }
         .opacity(appeared ? 1 : 0)
         .offset(y: appeared ? 0 : 20)
@@ -159,7 +163,7 @@ struct PickupCodeDetailView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
         }
-        .glassButton(tint: .red)
+        .glassButton(tint: Color(red: 0.72, green: 0.32, blue: 0.32))
         .padding(.top, 4)
     }
 

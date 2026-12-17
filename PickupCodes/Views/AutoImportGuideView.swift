@@ -41,7 +41,7 @@ struct AutoImportGuideView: View {
     // MARK: - 剪贴板识别
 
     private var clipboardCard: some View {
-        card(icon: "doc.on.clipboard", tint: .blue,
+        card(icon: "doc.on.clipboard",
              title: "复制短信，自动识别",
              body: "在短信里长按复制取件短信，打开本 App 就会自动弹出识别卡片，点「导入」即入库；同一条短信不会重复弹。也可以现在手动识别一次剪贴板：") {
             Button {
@@ -51,7 +51,7 @@ struct AutoImportGuideView: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
             }
-            .glassButton(prominent: true, tint: .blue)
+            .glassButton(prominent: true, tint: AppPalette.accent)
             if !clipboardMessage.isEmpty {
                 Text(clipboardMessage)
                     .font(.caption)
@@ -64,7 +64,7 @@ struct AutoImportGuideView: View {
     // MARK: - 快捷指令自动化
 
     private var shortcutCard: some View {
-        card(icon: "bolt.fill", tint: .orange,
+        card(icon: "bolt.fill",
              title: "短信自动导入（快捷指令）",
              body: "iOS 不允许 App 直接读短信收件箱，但快捷指令自动化可以：取件短信一到，自动把短信送进本 App 解析入库。设置一次即可：") {
             VStack(alignment: .leading, spacing: 8) {
@@ -89,7 +89,7 @@ struct AutoImportGuideView: View {
                           systemImage: copiedTemplate ? "checkmark" : "doc.on.doc")
                         .font(.caption.weight(.medium))
                 }
-                .glassButton(tint: .orange)
+                .glassButton(tint: AppPalette.accent)
             }
             Text("注意：自动化运行时会切到本 App 显示导入结果，这是 iOS 的限制；不想被打扰时可只用上面的复制识别。")
                 .font(.caption)
@@ -100,7 +100,7 @@ struct AutoImportGuideView: View {
     // MARK: - 分享导入
 
     private var shareCard: some View {
-        card(icon: "square.and.arrow.up", tint: .purple,
+        card(icon: "square.and.arrow.up",
              title: "分享导入",
              body: "也可以建一个普通快捷指令：接收「文本」输入 → URL 编码 → 打开同样的链接模板。在短信里长按分享，选这个快捷指令即可导入。") {
             EmptyView()
@@ -108,7 +108,7 @@ struct AutoImportGuideView: View {
     }
 
     private var whyCard: some View {
-        card(icon: "lock.shield", tint: .green,
+        card(icon: "lock.shield",
              title: "为什么不能直接读短信",
              body: "iOS 沙盒禁止第三方 App 读取短信收件箱，任何 App 都做不到。复制识别 + 快捷指令自动化是目前最接近全自动的方案，短信内容只在本机解析，不上传。") {
             EmptyView()
@@ -117,16 +117,18 @@ struct AutoImportGuideView: View {
 
     // MARK: - 组件
 
-    private func card<Content: View>(icon: String, tint: Color,
+    private func card<Content: View>(icon: String,
                                      title: String, body: String,
                                      @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Image(systemName: icon)
                     .font(.title3)
-                    .foregroundStyle(tint)
+                    .foregroundStyle(AppPalette.accent.opacity(0.85))
                     .frame(width: 40, height: 40)
-                    .glassCard(cornerRadius: 13, tint: tint)
+                    .background(AppPalette.badge,
+                                in: RoundedRectangle(cornerRadius: 13,
+                                                     style: .continuous))
                 Text(title)
                     .font(.headline)
             }
@@ -137,7 +139,7 @@ struct AutoImportGuideView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .glassCard(cornerRadius: 22, tint: tint)
+        .glassCard(cornerRadius: 22)
     }
 
     private func step(_ number: Int, _ text: String) -> some View {
@@ -146,7 +148,7 @@ struct AutoImportGuideView: View {
                 .font(.caption.bold())
                 .foregroundStyle(.white)
                 .frame(width: 20, height: 20)
-                .background(Circle().fill(Color.orange))
+                .background(Circle().fill(AppPalette.accent.opacity(0.88)))
             Text(text)
                 .font(.subheadline)
             Spacer()

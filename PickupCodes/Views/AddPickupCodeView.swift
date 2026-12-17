@@ -30,7 +30,7 @@ struct AddPickupCodeView: View {
                         }
                         Spacer()
                         Button("解析") { parseSMS() }
-                            .glassButton(prominent: true, tint: .blue)
+                            .glassButton(prominent: true, tint: AppPalette.accent)
                             .disabled(smsText.isEmpty)
                     }
                     if !parseMessage.isEmpty {
@@ -54,6 +54,8 @@ struct AddPickupCodeView: View {
                     TextField("备注（可选）", text: $note)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(AppBackground())
             .navigationTitle("添加取件码")
             .navigationBarTitleDisplayMode(.inline)
             .sensoryFeedback(.success, trigger: parseFeedback)
@@ -64,7 +66,7 @@ struct AddPickupCodeView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") { save() }
-                        .glassButton(prominent: true, tint: .blue)
+                        .glassButton(prominent: true, tint: AppPalette.accent)
                         .disabled(code.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }

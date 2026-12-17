@@ -43,7 +43,7 @@ struct PickupCodeListView: View {
                             ForEach(pending) { item in
                                 codeRow(item, leadingTitle: "已取",
                                         leadingIcon: "checkmark.circle",
-                                        leadingTint: .green) {
+                                        leadingTint: Color(red: 0.35, green: 0.55, blue: 0.43)) {
                                     markPickedUp(item)
                                 }
                             }
@@ -55,7 +55,7 @@ struct PickupCodeListView: View {
                             ForEach(done) { item in
                                 codeRow(item, leadingTitle: "恢复",
                                         leadingIcon: "arrow.uturn.backward",
-                                        leadingTint: .orange) {
+                                        leadingTint: AppPalette.accent) {
                                     withAnimation(.pickupSpring) {
                                         item.isPickedUp = false
                                         item.pickedUpAt = nil
@@ -80,7 +80,7 @@ struct PickupCodeListView: View {
                     } label: {
                         Image(systemName: "plus")
                     }
-                    .glassButton(prominent: true, tint: .blue)
+                    .glassButton(tint: AppPalette.accent)
                     .accessibilityLabel("添加取件码")
                 }
             }
@@ -103,19 +103,16 @@ struct PickupCodeListView: View {
             ZStack {
                 Image(systemName: "shippingbox.fill")
                     .font(.system(size: 54, weight: .medium))
-                    .foregroundStyle(
-                        LinearGradient(colors: [.blue, .purple],
-                                       startPoint: .topLeading,
-                                       endPoint: .bottomTrailing))
+                    .foregroundStyle(AppPalette.accent.opacity(0.72))
                 Image(systemName: "qrcode")
                     .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(AppPalette.accent)
                     .padding(7)
-                    .glassCard(cornerRadius: 12, tint: .orange)
+                    .glassCard(cornerRadius: 12)
                     .offset(x: 44, y: 34)
             }
             .frame(width: 132, height: 132)
-            .glassCard(cornerRadius: 66, tint: .blue)
+            .glassCard(cornerRadius: 66)
 
             VStack(spacing: 6) {
                 Text("还没有取件码")
@@ -133,7 +130,7 @@ struct PickupCodeListView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
             }
-            .glassButton(prominent: true, tint: .blue)
+            .glassButton(prominent: true, tint: AppPalette.accent)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 56)
@@ -214,13 +211,12 @@ struct PickupCodeListView: View {
         VStack(alignment: .leading, spacing: 10) {
             Label("自动识别到取件码", systemImage: "wand.and.stars")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.blue)
+                .foregroundStyle(AppPalette.accent)
             ForEach(clipboardCandidates) { candidate in
                 HStack(spacing: 10) {
-                    Image(systemName: candidate.platform.iconName)
-                        .foregroundStyle(candidate.platform.tintColor)
-                        .frame(width: 36, height: 36)
-                        .glassCard(cornerRadius: 11, tint: candidate.platform.tintColor)
+                    PlatformIconView(platform: candidate.platform,
+                                     station: candidate.station,
+                                     size: 36)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(candidate.code)
                             .font(.system(.title3, design: .monospaced).bold())
@@ -243,15 +239,15 @@ struct PickupCodeListView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                 }
-                .glassButton(prominent: true, tint: .blue)
+                .glassButton(prominent: true, tint: AppPalette.accent)
                 Button("忽略") {
                     dismissClipboardCandidates()
                 }
-                .glassButton(tint: .gray)
+                .glassButton(tint: .secondary)
             }
         }
         .padding(14)
-        .glassCard(cornerRadius: 20, tint: .blue)
+        .glassCard(cornerRadius: 20)
     }
 
     private func importClipboardCandidates() {
@@ -281,12 +277,10 @@ struct PickupCodeRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: item.platform.iconName)
-                .font(.title3)
-                .foregroundStyle(item.isPickedUp ? .gray : item.platform.tintColor)
-                .frame(width: 44, height: 44)
-                .glassCard(cornerRadius: 14,
-                           tint: item.isPickedUp ? nil : item.platform.tintColor)
+            PlatformIconView(platform: item.platform,
+                             station: item.station,
+                             size: 44,
+                             muted: item.isPickedUp)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.code)
@@ -299,18 +293,22 @@ struct PickupCodeRow: View {
                     .lineLimit(1)
             }
             Spacer()
-            Text(item.platform.rawValue)
-                .font(.caption2.weight(.medium))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .glassCard(cornerRadius: 999,
-                           tint: item.isPickedUp ? nil : item.platform.tintColor)
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(item.isPickedUp ? Color.secondary.opacity(0.45)
+                                          : item.platform.tintColor.opacity(0.78))
+                    .frame(width: 6, height: 6)
+                Text(item.platform.rawValue)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .glassCard(cornerRadius: 999)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .glassCard(cornerRadius: 20,
-                   tint: item.isPickedUp ? nil : item.platform.tintColor,
-                   interactive: true)
+        .glassCard(cornerRadius: 20, interactive: true)
         .opacity(item.isPickedUp ? 0.72 : 1)
     }
 
@@ -320,5 +318,53 @@ struct PickupCodeRow: View {
         if !item.carrier.isEmpty { parts.append(item.carrier) }
         parts.append(item.createdAt.formatted(date: .abbreviated, time: .shortened))
         return parts.joined(separator: " · ")
+    }
+}
+
+/// 平台小图标：有真实 App 图标时用小图（与平台页一致），
+/// 短信 / 其他用中性底 + SF Symbol。已取件时去饱和。
+struct PlatformIconView: View {
+    let platform: PickupPlatform
+    var station: String = ""
+    var size: CGFloat = 44
+    var muted: Bool = false
+
+    /// 淘宝/菜鸟共用一个平台枚举：驿站名带「菜鸟」时用菜鸟图标。
+    private var assetName: String? {
+        if platform == .taobao, station.contains("菜鸟") {
+            return "platform-cainiao"
+        }
+        return platform.iconAssetName
+    }
+
+    var body: some View {
+        Group {
+            if let assetName {
+                Image(assetName)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.28,
+                                                style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: size * 0.28,
+                                         style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.07),
+                                          lineWidth: 0.5)
+                    }
+                    .saturation(muted ? 0 : 0.92)
+                    .opacity(muted ? 0.55 : 1)
+            } else {
+                Image(systemName: platform.iconName)
+                    .font(.system(size: size * 0.42, weight: .medium))
+                    .foregroundStyle(muted ? Color.secondary
+                                           : AppPalette.accent.opacity(0.82))
+                    .frame(width: size, height: size)
+                    .background(AppPalette.badge,
+                                in: RoundedRectangle(cornerRadius: size * 0.28,
+                                                     style: .continuous))
+            }
+        }
+        .accessibilityHidden(true)
     }
 }

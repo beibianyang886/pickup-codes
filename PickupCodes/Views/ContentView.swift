@@ -29,7 +29,7 @@ struct ContentView: View {
                 }
                 .tag(2)
         }
-        .tint(.blue)
+        .tint(AppPalette.accent)
         .animation(.pickupSpring, value: selection)
         .sensoryFeedback(.selection, trigger: selection)
         .sensoryFeedback(.success, trigger: importFeedback)
@@ -39,11 +39,16 @@ struct ContentView: View {
         }
         .overlay(alignment: .top) {
             if !importToast.isEmpty {
-                Label(importToast, systemImage: "checkmark.circle.fill")
-                    .font(.subheadline.weight(.medium))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .glassCard(cornerRadius: 999, tint: .green)
+                Label {
+                    Text(importToast)
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Color(red: 0.35, green: 0.55, blue: 0.43))
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .glassCard(cornerRadius: 999)
                     .padding(.top, 8)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }

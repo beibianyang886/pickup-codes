@@ -13,15 +13,28 @@ enum PickupPlatform: String, Codable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// 平台品牌色，用于液态玻璃 tint
+    /// 平台点缀色：只用于小标签 / 小图标，饱和度已降低，
+    /// 不再作为整张卡片的玻璃 tint。
     var tintColor: Color {
         switch self {
-        case .pinduoduo: return .red
-        case .taobao: return .orange
-        case .jd: return .red
-        case .douyin: return .purple
-        case .sms: return .green
-        case .other: return .blue
+        case .pinduoduo: return Color(red: 0.72, green: 0.30, blue: 0.30)
+        case .taobao: return Color(red: 0.76, green: 0.45, blue: 0.24)
+        case .jd: return Color(red: 0.70, green: 0.32, blue: 0.32)
+        case .douyin: return Color(red: 0.42, green: 0.42, blue: 0.50)
+        case .sms: return Color(red: 0.35, green: 0.55, blue: 0.43)
+        case .other: return Color(red: 0.42, green: 0.50, blue: 0.62)
+        }
+    }
+
+    /// 平台真实 App 图标的 asset 名（与平台页平铺图标共用）。
+    /// 短信 / 其他没有对应平台图标，返回 nil 走中性 SF Symbol。
+    var iconAssetName: String? {
+        switch self {
+        case .pinduoduo: return "platform-pinduoduo"
+        case .taobao: return "platform-taobao"
+        case .jd: return "platform-jd"
+        case .douyin: return "platform-douyin"
+        case .sms, .other: return nil
         }
     }
 

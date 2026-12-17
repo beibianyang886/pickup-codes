@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// iOS 26 液态玻璃（Liquid Glass）适配层
 ///
@@ -8,6 +9,24 @@ import SwiftUI
 ///   视觉接近但不是真液态玻璃。
 /// 所有 iOS 26 API 都只出现在 `#available(iOS 26, *)` 分支内，
 /// 部署目标保持 iOS 17.0，编译需 iOS 26 SDK（Xcode 26+）。
+/// 全 App 统一的中性配色：浅灰蓝 / 深灰为主，低饱和蓝灰只做小面积强调。
+/// 平台品牌色不再铺满卡片，避免与背景互相抢色。
+enum AppPalette {
+    /// 主操作与选中态：低饱和蓝灰（深色模式自动提亮以保证对比度）
+    static let accent = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.62, green: 0.72, blue: 0.86, alpha: 1)
+            : UIColor(red: 0.25, green: 0.36, blue: 0.52, alpha: 1)
+    })
+
+    /// 中性图标徽底色
+    static let badge = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(white: 1, alpha: 0.10)
+            : UIColor(red: 0.36, green: 0.43, blue: 0.55, alpha: 0.10)
+    })
+}
+
 extension View {
 
     /// 玻璃卡片背景。tint 为平台色等强调色（内部降透明度保证文字可读），
@@ -19,10 +38,10 @@ extension View {
         if #available(iOS 26, *) {
             if let tint {
                 if interactive {
-                    self.glassEffect(.regular.tint(tint.opacity(0.28)).interactive(),
+                    self.glassEffect(.regular.tint(tint.opacity(0.10)).interactive(),
                                      in: .rect(cornerRadius: cornerRadius))
                 } else {
-                    self.glassEffect(.regular.tint(tint.opacity(0.28)),
+                    self.glassEffect(.regular.tint(tint.opacity(0.10)),
                                      in: .rect(cornerRadius: cornerRadius))
                 }
             } else if interactive {
@@ -39,20 +58,20 @@ extension View {
                         .overlay {
                             if let tint {
                                 RoundedRectangle(cornerRadius: cornerRadius)
-                                    .fill(tint.opacity(0.14))
+                                    .fill(tint.opacity(0.06))
                             }
                         }
                 }
                 .overlay {
                     RoundedRectangle(cornerRadius: cornerRadius)
-                        .strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5)
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
                 }
         }
     }
 
     /// 玻璃按钮样式。prominent 用于主操作（标记已取、保存等）。
     @ViewBuilder
-    func glassButton(prominent: Bool = false, tint: Color = .accentColor) -> some View {
+    func glassButton(prominent: Bool = false, tint: Color = AppPalette.accent) -> some View {
         if #available(iOS 26, *) {
             if prominent {
                 self.buttonStyle(.glassProminent).tint(tint)
@@ -67,7 +86,8 @@ extension View {
     }
 }
 
-/// 衬托玻璃折射的柔和渐变背景（不花哨，保证取件码大字可读）
+/// 统一中性背景：浅色为近白到浅灰蓝，深色为深灰到近黑。
+/// 只保留一层极淡的蓝灰光晕给玻璃一点层次，不再用蓝 / 粉 / 橙多色渐变。
 struct AppBackground: View {
     @Environment(\.colorScheme) private var colorScheme
 
@@ -75,28 +95,18 @@ struct AppBackground: View {
         ZStack {
             LinearGradient(
                 colors: colorScheme == .dark
-                    ? [Color(red: 0.05, green: 0.08, blue: 0.16),
-                       Color(red: 0.10, green: 0.06, blue: 0.18)]
-                    : [Color(red: 0.90, green: 0.95, blue: 1.00),
-                       Color(red: 0.96, green: 0.92, blue: 1.00)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
+                    ? [Color(red: 0.055, green: 0.060, blue: 0.075),
+                       Color(red: 0.095, green: 0.105, blue: 0.130)]
+                    : [Color(red: 0.975, green: 0.980, blue: 0.990),
+                       Color(red: 0.925, green: 0.945, blue: 0.970)],
+                startPoint: .top,
+                endPoint: .bottom
             )
             Circle()
-                .fill(Color.blue.opacity(colorScheme == .dark ? 0.35 : 0.28))
-                .frame(width: 320, height: 320)
-                .blur(radius: 90)
-                .offset(x: -130, y: -280)
-            Circle()
-                .fill(Color.orange.opacity(colorScheme == .dark ? 0.28 : 0.22))
-                .frame(width: 300, height: 300)
-                .blur(radius: 100)
-                .offset(x: 150, y: 300)
-            Circle()
-                .fill(Color.teal.opacity(colorScheme == .dark ? 0.25 : 0.20))
-                .frame(width: 240, height: 240)
-                .blur(radius: 90)
-                .offset(x: 160, y: -120)
+                .fill(AppPalette.accent.opacity(colorScheme == .dark ? 0.10 : 0.055))
+                .frame(width: 340, height: 340)
+                .blur(radius: 110)
+                .offset(x: -150, y: -300)
         }
         .ignoresSafeArea()
     }
@@ -153,6 +163,24 @@ struct ScrollEdgeFadeModifier: ViewModifier {
                 }
         }
     }
+}
+
+/// 全 App 统一的中性配色：浅灰蓝 / 深灰为主，低饱和蓝灰只做小面积强调。
+/// 平台品牌色不再铺满卡片，避免与背景互相抢色。
+enum AppPalette {
+    /// 主操作与选中态：低饱和蓝灰（深色模式自动提亮以保证对比度）
+    static let accent = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.62, green: 0.72, blue: 0.86, alpha: 1)
+            : UIColor(red: 0.25, green: 0.36, blue: 0.52, alpha: 1)
+    })
+
+    /// 中性图标徽底色
+    static let badge = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(white: 1, alpha: 0.10)
+            : UIColor(red: 0.36, green: 0.43, blue: 0.55, alpha: 0.10)
+    })
 }
 
 extension View {

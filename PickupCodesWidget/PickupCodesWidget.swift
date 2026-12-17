@@ -8,7 +8,10 @@ import WidgetKit
 struct PickupCodesWidgetBundle: WidgetBundle {
     var body: some Widget {
         PickupCodesWidget()
-        PickupLiveActivityWidget()
+        // Live Activity 需 iOS 16.1+；16.0 只提供桌面小组件
+        if #available(iOS 16.1, *) {
+            PickupLiveActivityWidget()
+        }
     }
 }
 
@@ -68,12 +71,7 @@ struct PickupWidgetView: View {
                 mediumView
             }
         }
-        .containerBackground(for: .widget) {
-            LinearGradient(colors: [Color(red: 0.96, green: 0.97, blue: 0.99),
-                                    Color(red: 0.90, green: 0.93, blue: 0.97)],
-                           startPoint: .topLeading,
-                           endPoint: .bottomTrailing)
-        }
+        .widgetBackgroundCompat()
     }
 
     private var emptyView: some View {
@@ -149,6 +147,7 @@ struct PickupWidgetView: View {
 
 // MARK: - 灵动岛 Live Activity
 
+@available(iOS 16.1, *)
 struct PickupLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: PickupActivityAttributes.self) { context in
@@ -231,5 +230,41 @@ struct PickupLiveActivityWidget: Widget {
                     .foregroundStyle(Color(red: 0.62, green: 0.72, blue: 0.86))
             }
         }
+    }
+}
+
+
+// MARK: - iOS 16 / 17 小组件背景适配
+
+/// containerBackground 是 iOS 17+；iOS 16 用 padding + 背景渐变兜底
+/// （系统在 16 上自带小组件边距与圆角裁切）。
+struct WidgetBackgroundCompatModifier: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 17, *) {
+            content.containerBackground(for: .widget) {
+                LinearGradient(
+                    colors: [Color(red: 0.96, green: 0.97, blue: 0.99),
+                             Color(red: 0.90, green: 0.93, blue: 0.97)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing)
+            }
+        } else {
+            content
+                .padding()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(
+                    LinearGradient(
+                        colors: [Color(red: 0.96, green: 0.97, blue: 0.99),
+                                 Color(red: 0.90, green: 0.93, blue: 0.97)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing))
+        }
+    }
+}
+
+extension View {
+    func widgetBackgroundCompat() -> some View {
+        modifier(WidgetBackgroundCompatModifier())
     }
 }

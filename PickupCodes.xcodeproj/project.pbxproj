@@ -91,8 +91,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				C1B2C3D4E5F60718293A4B01 /* AutoImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B2C3D4E5F60718293A4B02 /* AutoImport.swift */; };
-		C1B2C3D4E5F60718293A4B03 /* AutoImportGuideView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B2C3D4E5F60718293A4B04 /* AutoImportGuideView.swift */; };
 		A1B2C3D4E5F60718293A4B03 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

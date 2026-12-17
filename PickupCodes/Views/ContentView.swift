@@ -44,7 +44,6 @@ struct ContentView: View {
                 .tag(3)
         }
         .tint(AppPalette.accent)
-        .animation(.pickupSpring, value: selection)
         .sensoryFeedbackCompat(.selection, trigger: selection)
         .sensoryFeedbackCompat(.success, trigger: importFeedback)
         // 快捷指令自动化经 pickupcodes://import?text=... 送入短信，自动解析入库
@@ -116,11 +115,18 @@ struct ContentView: View {
         }
     }
 
-    private var codesSignature: String {
-        codes.map {
-            "\($0.uuid.uuidString)|\($0.code)|\($0.station)"
-                + "|\($0.isPickedUp)|\($0.createdAt.timeIntervalSince1970)"
-        }.joined(separator: ";")
+    /// 数据签名用哈希：旧版每次渲染拼整表字符串，
+    /// 切 Tab/改主题都白拼一遍。
+    private var codesSignature: Int {
+        var hasher = Hasher()
+        for item in codes {
+            hasher.combine(item.uuid)
+            hasher.combine(item.code)
+            hasher.combine(item.station)
+            hasher.combine(item.isPickedUp)
+            hasher.combine(item.createdAt)
+        }
+        return hasher.finalize()
     }
 
     private func checkForUpdateOnLaunch() async {

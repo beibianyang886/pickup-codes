@@ -165,24 +165,6 @@ struct ScrollEdgeFadeModifier: ViewModifier {
     }
 }
 
-/// 全 App 统一的中性配色：浅灰蓝 / 深灰为主，低饱和蓝灰只做小面积强调。
-/// 平台品牌色不再铺满卡片，避免与背景互相抢色。
-enum AppPalette {
-    /// 主操作与选中态：低饱和蓝灰（深色模式自动提亮以保证对比度）
-    static let accent = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.62, green: 0.72, blue: 0.86, alpha: 1)
-            : UIColor(red: 0.25, green: 0.36, blue: 0.52, alpha: 1)
-    })
-
-    /// 中性图标徽底色
-    static let badge = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(white: 1, alpha: 0.10)
-            : UIColor(red: 0.36, green: 0.43, blue: 0.55, alpha: 0.10)
-    })
-}
-
 extension View {
     func scrollEdgeFade() -> some View {
         modifier(ScrollEdgeFadeModifier())

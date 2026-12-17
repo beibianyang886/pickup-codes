@@ -90,13 +90,20 @@ struct AddPickupCodeView: View {
     }
 
     private func save() {
+        // 原文只存该码所属那一段：粘贴框里是多条短信整块时，
+        // 按码匹配分段原文；匹配不到且是多条时留空，不存整块。
+        let trimmedCode = code.trimmingCharacters(in: .whitespaces)
+        let parsedAll = PickupCodeParser.parseAll(smsText)
+        let ownRawText = parsedAll.first {
+            $0.code.caseInsensitiveCompare(trimmedCode) == .orderedSame
+        }?.rawText ?? (parsedAll.count <= 1 ? smsText : "")
         let item = PickupCode(
-            code: code.trimmingCharacters(in: .whitespaces),
+            code: trimmedCode,
             station: station.trimmingCharacters(in: .whitespaces),
             carrier: carrier.trimmingCharacters(in: .whitespaces),
             platform: platform,
             note: note.trimmingCharacters(in: .whitespaces),
-            rawText: smsText
+            rawText: ownRawText
         )
         store.insert(item)
         dismiss()

@@ -5,10 +5,19 @@ import SwiftUI
 /// 五个平台用各自 App 图标平铺（类似 iOS 主屏幕图标排布），
 /// 不用液态玻璃大卡片；页面其余部分（Tab 栏、顶部滚动渐变）
 /// 仍保留液态玻璃效果。跳转逻辑见 PlatformJump。
+///
+/// 入场动画由 Tab 选中状态驱动：每次切到本 Tab，
+/// entranceGeneration +1，网格以新 identity 重建，
+/// 每个图标从隐藏态错峰弹性入场。离开时不重置，
+/// 避免切换过渡中图标先闪没；TabView 预加载时
+/// 播掉的动画也不会影响真正点开时的重播。
 struct PlatformJumpView: View {
+    /// 当前 Tab 是否选中（由 ContentView 的 selection 驱动）
+    var isActive: Bool = false
+
     @State private var lastJumpMessage = ""
     @State private var jumpFeedback = 0
-    @State private var appeared = false
+    @State private var entranceGeneration = 0
 
     /// 图标网格：每格最小 80pt，iPhone 上自然排成 3–4 列
     private let columns = [
@@ -26,6 +35,7 @@ struct PlatformJumpView: View {
                             .foregroundStyle(.secondary)
 
                         platformGrid
+                            .id(entranceGeneration)
 
                         if !lastJumpMessage.isEmpty {
                             Text(lastJumpMessage)
@@ -46,17 +56,12 @@ struct PlatformJumpView: View {
             }
             .navigationTitle("平台取件")
             .sensoryFeedback(.impact(weight: .light), trigger: jumpFeedback)
-            .onAppear {
-                // 每次点开平台取件 Tab 都重播错峰入场：
-                // 先无动画重置到隐藏态，下一帧再弹性入场，
-                // 否则 appeared 已是 true 时动画不会重跑。
-                appeared = false
-                DispatchQueue.main.async {
-                    withAnimation(.pickupSpring) { appeared = true }
+            .onChange(of: isActive) { _, active in
+                // 每次点开本 Tab 都重播：换代次让网格重建，
+                // 图标从隐藏态重新错峰入场，无闪烁无残留状态。
+                if active {
+                    entranceGeneration += 1
                 }
-            }
-            .onDisappear {
-                appeared = false
             }
         }
     }
@@ -65,7 +70,7 @@ struct PlatformJumpView: View {
     private var platformGrid: some View {
         LazyVGrid(columns: columns, spacing: 24) {
             ForEach(Array(PlatformJump.targets.enumerated()), id: \.element.id) { index, target in
-                Button {
+                PlatformIconCell(target: target, index: index) {
                     jumpFeedback += 1
                     let openedApp = PlatformJump.open(target)
                     withAnimation(.pickupSpring) {
@@ -73,32 +78,58 @@ struct PlatformJumpView: View {
                             ? "已打开\(target.name)"
                             : "没检测到对应 App，已打开网页版"
                     }
-                } label: {
-                    VStack(spacing: 8) {
-                        Image("platform-\(target.id)")
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 68, height: 68)
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .shadow(color: .black.opacity(0.10), radius: 5, y: 2)
-                        Text(target.name)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.primary)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                            .frame(height: 32, alignment: .top)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(PressableScaleButtonStyle())
-                .opacity(appeared ? 1 : 0)
-                .scaleEffect(appeared ? 1 : 0.82)
-                .offset(y: appeared ? 0 : 16)
-                .animation(.spring(response: 0.5, dampingFraction: 0.8)
-                    .delay(Double(index) * 0.06), value: appeared)
             }
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// 单个平台图标格：自带入场状态，网格换代次重建时
+/// 从隐藏态开始，延迟 index * 55ms 后弹性入场，
+/// 形成流畅的错峰波浪。尊重「减弱动态效果」。
+private struct PlatformIconCell: View {
+    let target: PlatformJump.Target
+    let index: Int
+    let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                Image("platform-\(target.id)")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 68, height: 68)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .shadow(color: .black.opacity(0.10), radius: 5, y: 2)
+                Text(target.name)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .frame(height: 32, alignment: .top)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableScaleButtonStyle())
+        .opacity(appeared ? 1 : 0)
+        .scaleEffect(appeared || reduceMotion ? 1 : 0.78)
+        .offset(y: appeared || reduceMotion ? 0 : 22)
+        .blur(radius: appeared || reduceMotion ? 0 : 3)
+        .onAppear {
+            guard !appeared else { return }
+            if reduceMotion {
+                appeared = true
+            } else {
+                withAnimation(.spring(response: 0.55, dampingFraction: 0.82)
+                    .delay(Double(index) * 0.055)) {
+                    appeared = true
+                }
+            }
+        }
     }
 }

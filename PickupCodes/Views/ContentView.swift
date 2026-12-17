@@ -21,7 +21,7 @@ struct ContentView: View {
                     Label("取件码", systemImage: "qrcode")
                 }
                 .tag(0)
-            PlatformJumpView()
+            PlatformJumpView(isActive: selection == 1)
                 .tabItem {
                     Label("平台取件", systemImage: "arrow.up.forward.app")
                 }

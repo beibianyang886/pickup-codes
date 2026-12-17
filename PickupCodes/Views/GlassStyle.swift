@@ -112,6 +112,39 @@ struct AppBackground: View {
     }
 }
 
+/// 圆形「…」菜单按钮样式：iOS 26 上把交互式液态玻璃加在
+/// Menu 的 label 上，系统菜单会从这个圆按钮 morph 展开、
+/// 关闭时再收回成圆（类似「文件」App 右上角菜单）。
+/// 注意不要把 Menu 放进 GlassEffectContainer——iOS 26.1 上
+/// 那样会破坏菜单 morph；glassEffectID 只适用于同一容器内
+/// 条件出现/消失的自定义玻璃元素，不适用于系统 Menu。
+/// 低版本回退为毛玻璃圆按钮，菜单为系统普通样式。
+struct MorphingGlassMenuButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Group {
+            if #available(iOS 26, *) {
+                configuration.label
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+                    .glassEffect(.regular.interactive(), in: .circle)
+            } else {
+                configuration.label
+                    .frame(width: 44, height: 44)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay {
+                        Circle()
+                            .strokeBorder(Color.primary.opacity(0.08),
+                                          lineWidth: 0.5)
+                    }
+                    .contentShape(Circle())
+            }
+        }
+        .scaleEffect(configuration.isPressed ? 0.94 : 1)
+        .animation(.spring(response: 0.28, dampingFraction: 0.62),
+                   value: configuration.isPressed)
+    }
+}
+
 /// 按压形变按钮样式：按下轻微缩小 + 弹性回弹，
 /// 与 iOS 26 glassEffect(.interactive()) 的高光跟随叠加使用。
 struct PressableScaleButtonStyle: ButtonStyle {

@@ -19,7 +19,6 @@ struct PickupCodeListView: View {
     /// 搜索与筛选
     @State private var searchText = ""
     @FocusState private var searchFocused: Bool
-    @Environment(\.colorScheme) private var colorScheme
     @State private var statusFilter: StatusFilter = .all
     @State private var platformFilter: PickupPlatform?
     /// 已取归档区默认折叠
@@ -165,15 +164,16 @@ struct PickupCodeListView: View {
                 AppBackground()
                 VStack(spacing: 0) {
                     // 搜索 + 分类 chips 固定在顶部，不随列表滚动；
-                    // 背景透明与 App 背景融合，下方无分割线，
-                    // 列表内容滚入时靠顶部渐变渐隐。
+                    // 实底与 App 背景顶部同色无缝融合，无阴影无分割线，
+                    // 列表在其下方滚动被自然盖住，不用渐变遮罩吃字。
                     if !codes.isEmpty {
-                        VStack(spacing: 2) {
+                        VStack(spacing: 10) {
                             searchBar
                             filterChips
                         }
-                        .padding(.top, 4)
-                        .padding(.bottom, 2)
+                        .padding(.top, 6)
+                        .padding(.bottom, 10)
+                        .background(AppPalette.backgroundTop)
                     }
                 List {
                     if !clipboardCandidates.isEmpty {
@@ -268,27 +268,6 @@ struct PickupCodeListView: View {
                     }
                 }
                 .scrollContentBackground(.hidden)
-                .scrollEdgeFade()
-                .overlay(alignment: .top) {
-                    // 固定栏下方渐隐：内容滚到分类栏下时渐变透明，
-                    // 不用硬分割线
-                    LinearGradient(
-                        colors: [
-                            (colorScheme == .dark
-                                ? Color(red: 0.055, green: 0.060, blue: 0.075)
-                                : Color(red: 0.975, green: 0.980, blue: 0.990))
-                                .opacity(0.92),
-                            (colorScheme == .dark
-                                ? Color(red: 0.055, green: 0.060, blue: 0.075)
-                                : Color(red: 0.975, green: 0.980, blue: 0.990))
-                                .opacity(0)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: 30)
-                    .allowsHitTesting(false)
-                }
                 .animation(.pickupSpring, value: codes.map(\.uuid))
                 .animation(.pickupSpring, value: pending.count)
                 .animation(.pickupSpring, value: clipboardCandidates.map(\.code))
@@ -369,7 +348,7 @@ struct PickupCodeListView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .glassCard(cornerRadius: 999)
+        .glassCard(cornerRadius: 18)
         .padding(.horizontal, 16)
         .animation(.pickupSpring, value: searchFocused)
         .animation(.pickupSpring, value: searchText.isEmpty)
@@ -398,7 +377,7 @@ struct PickupCodeListView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.vertical, 2)
         }
         .animation(.pickupSpring, value: statusFilter)
         .animation(.pickupSpring, value: platformFilter)
@@ -726,7 +705,7 @@ struct PickupCodeRow: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .glassCard(cornerRadius: 999)
+            .glassCard(cornerRadius: 18)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)

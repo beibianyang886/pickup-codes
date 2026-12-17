@@ -112,36 +112,35 @@ struct AppBackground: View {
     }
 }
 
-/// 圆形「…」菜单按钮样式：iOS 26 上把交互式液态玻璃加在
-/// Menu 的 label 上，系统菜单会从这个圆按钮 morph 展开、
-/// 关闭时再收回成圆（类似「文件」App 右上角菜单）。
-/// 注意不要把 Menu 放进 GlassEffectContainer——iOS 26.1 上
-/// 那样会破坏菜单 morph；glassEffectID 只适用于同一容器内
-/// 条件出现/消失的自定义玻璃元素，不适用于系统 Menu。
-/// 低版本回退为毛玻璃圆按钮，菜单为系统普通样式。
-struct MorphingGlassMenuButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Group {
-            if #available(iOS 26, *) {
-                configuration.label
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-                    .glassEffect(.regular.interactive(), in: .circle)
-            } else {
-                configuration.label
-                    .frame(width: 44, height: 44)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay {
-                        Circle()
-                            .strokeBorder(Color.primary.opacity(0.08),
-                                          lineWidth: 0.5)
-                    }
-                    .contentShape(Circle())
-            }
+/// 整合玻璃胶囊按钮组：单个胶囊内含多个按钮（如「…」菜单 + 添加）。
+/// 玻璃直接加在容器 View 上——上一版把 glassEffect 放在
+/// Menu 的 ButtonStyle 里，工具栏里的 Menu 不走 ButtonStyle
+/// 渲染 label，玻璃被系统吞掉，只剩裸图标。容器级 glassEffect
+/// 不依赖按钮样式，必显示；不用 interactive，避免整组高光
+/// 与内层按钮点击互相干扰，菜单 morph 由系统 Menu 自行完成。
+/// 低版本回退毛玻璃胶囊。
+struct GlassCapsuleGroupModifier: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content
+                .glassEffect(.regular, in: .capsule)
+        } else {
+            content
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(Color.primary.opacity(0.08),
+                                      lineWidth: 0.5)
+                }
+                .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
         }
-        .scaleEffect(configuration.isPressed ? 0.94 : 1)
-        .animation(.spring(response: 0.28, dampingFraction: 0.62),
-                   value: configuration.isPressed)
+    }
+}
+
+extension View {
+    func glassCapsuleGroup() -> some View {
+        modifier(GlassCapsuleGroupModifier())
     }
 }
 

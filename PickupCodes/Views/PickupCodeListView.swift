@@ -18,18 +18,34 @@ struct PickupCodeListView: View {
     @State private var deleteTargetIDs: Set<PersistentIdentifier> = []
     @State private var selectionFeedback = 0
 
+    /// 蓝色圆形添加按钮，嵌在整合玻璃胶囊内
     private var addButton: some View {
         Button {
             showingAdd = true
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: 20, weight: .bold))
+                .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
+                .frame(width: 38, height: 38)
                 .background(Circle().fill(Color.blue))
+                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableScaleButtonStyle())
         .accessibilityLabel("添加取件码")
+    }
+
+    /// 右上角整合按钮组：单个液态玻璃胶囊内含「…」菜单
+    /// 与蓝色添加按钮，细分隔线隔开，整体一个按钮组外观。
+    private var toolbarButtonGroup: some View {
+        HStack(spacing: 2) {
+            actionsMenu
+            Divider()
+                .frame(height: 24)
+            addButton
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 4)
+        .glassCapsuleGroup()
     }
 
     /// 首页操作整合菜单：圆形「…」玻璃按钮，点击后菜单以
@@ -93,8 +109,10 @@ struct PickupCodeListView: View {
             Image(systemName: "ellipsis")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(AppPalette.accent)
+                .frame(width: 40, height: 38)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(MorphingGlassMenuButtonStyle())
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .disabled(codes.isEmpty)
         .opacity(codes.isEmpty ? 0.45 : 1)
@@ -171,24 +189,16 @@ struct PickupCodeListView: View {
             }
             .navigationTitle(isSelecting ? "已选 \(selectedIDs.count) 项" : "取件码")
             .toolbar {
-                // 「…」整合菜单与蓝色添加按钮并排在右上角；
-                // iOS 26 隐藏工具栏共享玻璃底，避免胶囊把两个
-                // 圆按钮粘在一起（添加按钮之前已验证需要隐藏）。
+                // 单个整合玻璃胶囊按钮组；隐藏工具栏共享玻璃底，
+                // 避免系统再套一层胶囊形成双层。
                 if #available(iOS 26, *) {
                     ToolbarItem(placement: .topBarTrailing) {
-                        actionsMenu
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                    ToolbarItem(placement: .topBarTrailing) {
-                        addButton
+                        toolbarButtonGroup
                     }
                     .sharedBackgroundVisibility(.hidden)
                 } else {
                     ToolbarItem(placement: .topBarTrailing) {
-                        actionsMenu
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        addButton
+                        toolbarButtonGroup
                     }
                 }
             }

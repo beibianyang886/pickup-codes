@@ -8,6 +8,9 @@ struct ParsedPickup: Identifiable, Equatable {
     var platform: PickupPlatform = .sms
     /// 备注（如手机尾号）
     var note: String = ""
+    /// 该码所属那一条短信的原文（多条整块导入时只存自己那一段，
+    /// 详情页「原始短信」不再显示整块文本）
+    var rawText: String = ""
 
     var id: String { code + "|" + station }
 }
@@ -70,7 +73,8 @@ enum PickupCodeParser {
         // 只有一个码：整段就是一条短信（可能换行），按整段解析，
         // 驿站/平台信息不会因分段丢失。
         if allCodes.count == 1 {
-            return parseSegment(whole)
+            // 传原文（保留换行）给 parseSegment，rawText 存整条短信
+            return parseSegment(halfWidth)
         }
 
         // 多个码：按【抬头】和换行切段，逐段独立解析。
@@ -93,13 +97,19 @@ enum PickupCodeParser {
             let carrier = extractCarrier(from: whole)
             let platform = detectPlatform(from: whole)
             let note = extractNote(from: whole)
+            let allSegments = segments(of: halfWidth)
             for code in missing {
+                // 原文只取含该码的那一段；定位不到宁可留空，
+                // 绝不把整块文本塞进单条记录。
+                let ownSegment = allSegments.first {
+                    $0.uppercased().contains(code)
+                } ?? ""
                 results.append(ParsedPickup(code: code, station: station,
                                             carrier: carrier, platform: platform,
-                                            note: note))
+                                            note: note, rawText: ownSegment))
             }
         }
-        return results.isEmpty ? parseSegment(whole) : results
+        return results.isEmpty ? parseSegment(halfWidth) : results
     }
 
     /// 单段文本解析：段内所有码共用本段的驿站/快递/平台/备注。
@@ -111,9 +121,10 @@ enum PickupCodeParser {
         let carrier = extractCarrier(from: cleaned)
         let platform = detectPlatform(from: cleaned)
         let note = extractNote(from: cleaned)
+        let rawText = segment.trimmingCharacters(in: .whitespacesAndNewlines)
         return codes.map {
             ParsedPickup(code: $0, station: station, carrier: carrier,
-                         platform: platform, note: note)
+                         platform: platform, note: note, rawText: rawText)
         }
     }
 

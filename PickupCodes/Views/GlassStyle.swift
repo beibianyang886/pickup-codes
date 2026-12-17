@@ -156,10 +156,15 @@ struct AppBackground: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
+            // 光晕用径向渐变代替 blur(110) 大面积离屏模糊，
+            // 视觉接近但滚动时不持续吃 GPU
             Circle()
-                .fill(AppPalette.accent.opacity(colorScheme == .dark ? 0.10 : 0.055))
+                .fill(RadialGradient(
+                    colors: [AppPalette.accent.opacity(
+                                colorScheme == .dark ? 0.10 : 0.055),
+                             AppPalette.accent.opacity(0)],
+                    center: .center, startRadius: 0, endRadius: 170))
                 .frame(width: 340, height: 340)
-                .blur(radius: 110)
                 .offset(x: -150, y: -300)
         }
         .ignoresSafeArea()
@@ -213,8 +218,7 @@ struct PressableScaleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
-            // brightness 是离屏滤镜，iOS 16 关掉
-            .brightness(!isLegacyIOS16 && configuration.isPressed ? 0.04 : 0)
+            // 不用 brightness 离屏滤镜（按压瞬间掉帧）
             .animation(isLegacyIOS16
                            ? .easeOut(duration: 0.15)
                            : .spring(response: 0.28, dampingFraction: 0.62),

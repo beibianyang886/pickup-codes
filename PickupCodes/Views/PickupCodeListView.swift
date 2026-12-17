@@ -11,6 +11,20 @@ struct PickupCodeListView: View {
     @State private var clipboardRawText = ""
     @State private var feedbackTrigger = 0
 
+    private var addButton: some View {
+        Button {
+            showingAdd = true
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(Color.blue))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("添加取件码")
+    }
+
     private var pending: [PickupCode] { codes.filter { !$0.isPickedUp } }
     private var done: [PickupCode] { codes.filter { $0.isPickedUp } }
 
@@ -74,18 +88,15 @@ struct PickupCodeListView: View {
             }
             .navigationTitle("取件码")
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        showingAdd = true
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 44, height: 44)
-                            .background(Circle().fill(Color.blue))
+                if #available(iOS 26, *) {
+                    ToolbarItem(placement: .primaryAction) {
+                        addButton
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("添加取件码")
+                    .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .primaryAction) {
+                        addButton
+                    }
                 }
             }
             .sheet(isPresented: $showingAdd) {

@@ -321,6 +321,11 @@ struct AboutView: View {
     /// 小组件快照诊断：回读 App Group 快照与实际待取数对比，
     /// 不一致多半是签名时 App Group entitlement 被剥离/未注册。
     private var widgetDiagnostic: String {
+        // 先查真实权限：无 App Group 时 suite 回读也会成功（私有容器），
+        // 只比数量会误报「已同步」而小组件仍读不到。
+        guard WidgetShared.isAppGroupAvailable else {
+            return "未获得 App Group 权限，签名时请保留 entitlements"
+        }
         let snapshot = WidgetSnapshot.load()
         let pending = codes.filter { !$0.isPickedUp }.count
         if snapshot.pendingCount == pending {

@@ -1,0 +1,153 @@
+import CryptoKit
+import Foundation
+import SwiftData
+import UIKit
+
+/// 自动识别导入：剪贴板检测去重 + URL scheme 导入。
+///
+/// iOS 限制说明：
+/// - App 不能直接读短信收件箱；自动识别靠「复制短信 -> 打开 App」剪贴板识别，
+///   以及快捷指令自动化把短信文本经 `pickupcodes://import?text=...` 送进来。
+/// - 剪贴板：用 `changeCount` 门控，内容没变绝不重复读；
+///   读之前先 `detectPatterns` 预检（不触发系统粘贴提示），
+///   纯链接类内容直接跳过，减少「允许粘贴」弹窗打扰；
+///   已导入/已忽略的内容按指纹去重，不再重复弹卡。
+enum AutoImport {
+
+    // MARK: - 指纹去重
+
+    private static let importedKey = "autoImport.importedFingerprints"
+    private static let dismissedKey = "autoImport.dismissedFingerprints"
+    private static let lastChangeCountKey = "autoImport.lastClipboardChangeCount"
+
+    /// 文本指纹：归一化空白后 SHA256 前 16 位十六进制
+    static func fingerprint(of text: String) -> String {
+        let normalized = text
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        let digest = SHA256.hash(data: Data(normalized.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined().prefix(16).description
+    }
+
+    static func isImported(fingerprint: String) -> Bool {
+        storedFingerprints(importedKey).contains(fingerprint)
+    }
+
+    static func isDismissed(fingerprint: String) -> Bool {
+        storedFingerprints(dismissedKey).contains(fingerprint)
+    }
+
+    static func markImported(fingerprint: String) {
+        appendFingerprint(fingerprint, to: importedKey)
+    }
+
+    static func markDismissed(fingerprint: String) {
+        appendFingerprint(fingerprint, to: dismissedKey)
+    }
+
+    private static func storedFingerprints(_ key: String) -> [String] {
+        UserDefaults.standard.stringArray(forKey: key) ?? []
+    }
+
+    private static func appendFingerprint(_ fingerprint: String, to key: String) {
+        var list = storedFingerprints(key)
+        guard !list.contains(fingerprint) else { return }
+        list.append(fingerprint)
+        // 只保留最近 200 条，防止无限增长
+        if list.count > 200 { list.removeFirst(list.count - 200) }
+        UserDefaults.standard.set(list, forKey: key)
+    }
+
+    // MARK: - 剪贴板门控
+
+    /// 剪贴板内容自上次检查后是否变过（没变就不读，避免重复粘贴弹窗）
+    static var clipboardChangedSinceLastCheck: Bool {
+        UIPasteboard.general.changeCount
+            != UserDefaults.standard.integer(forKey: lastChangeCountKey)
+    }
+
+    static func markClipboardChecked() {
+        UserDefaults.standard.set(UIPasteboard.general.changeCount,
+                                  forKey: lastChangeCountKey)
+    }
+
+    /// 预检剪贴板类型（不读内容、不触发系统提示）：
+    /// 纯链接内容不可能是取件短信，跳过；其余（数字/搜索文本/检测失败）放行读取。
+    static func clipboardMightContainPickupText(
+        completion: @escaping (Bool) -> Void
+    ) {
+        guard UIPasteboard.general.hasStrings else {
+            completion(false)
+            return
+        }
+        UIPasteboard.general.detectPatterns(
+            for: [.number, .probableWebSearch, .probableWebURL]
+        ) { result in
+            DispatchQueue.main.async {
+                switch result {
+                case .success(let patterns):
+                    let onlyURL = patterns == [.probableWebURL]
+                    completion(!onlyURL)
+                case .failure:
+                    completion(true)
+                }
+            }
+        }
+    }
+
+    // MARK: - 入库（去重）
+
+    /// 把解析结果入库；与已有待取件记录同码同站的跳过。
+    /// 返回实际新增条数。
+    @discardableResult
+    static func insert(_ parsedList: [ParsedPickup],
+                       rawText: String,
+                       into context: ModelContext,
+                       existing: [PickupCode]) -> Int {
+        var inserted = 0
+        var known = Set(existing.filter { !$0.isPickedUp }
+            .map { $0.code + "|" + $0.station })
+        for parsed in parsedList {
+            let key = parsed.code + "|" + parsed.station
+            guard !known.contains(key) else { continue }
+            known.insert(key)
+            context.insert(PickupCode(code: parsed.code,
+                                      station: parsed.station,
+                                      carrier: parsed.carrier,
+                                      platform: parsed.platform,
+                                      note: parsed.note,
+                                      rawText: rawText))
+            inserted += 1
+        }
+        return inserted
+    }
+
+    // MARK: - URL scheme 导入
+
+    /// 解析 `pickupcodes://import?text=<短信全文>` 或
+    /// `pickupcodes://import?code=8-2-3456&station=菜鸟驿站&carrier=中通&platform=淘宝/菜鸟`
+    /// 返回 (解析结果, 原始文本)；不是本 App 的导入链接返回 nil。
+    static func parseImportURL(_ url: URL) -> (parsed: [ParsedPickup], rawText: String)? {
+        guard url.scheme == "pickupcodes", url.host == "import" else { return nil }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems ?? []
+        func value(_ name: String) -> String? {
+            items.first(where: { $0.name == name })?.value
+        }
+        if let text = value("text"), !text.isEmpty {
+            return (PickupCodeParser.parseAll(text), text)
+        }
+        if let code = value("code"), !code.isEmpty {
+            let platform = value("platform")
+                .flatMap { PickupPlatform(rawValue: $0) } ?? .other
+            let parsed = ParsedPickup(code: code,
+                                      station: value("station") ?? "",
+                                      carrier: value("carrier") ?? "",
+                                      platform: platform,
+                                      note: value("note") ?? "")
+            return ([parsed], "")
+        }
+        return ([], "")
+    }
+}

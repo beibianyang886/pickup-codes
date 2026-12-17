@@ -14,6 +14,8 @@
 		1C0899C0F828C2152A7FA37E /* AddPickupCodeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A63F124ACD9908DFF3463BCB /* AddPickupCodeView.swift */; };
 		A2E95061E7207D77EB2CA1C9 /* PlatformJumpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4D7FA801F6E7D7AB2BE453D /* PlatformJumpView.swift */; };
 		A1B2C3D4E5F60718293A4B01 /* GlassStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B02 /* GlassStyle.swift */; };
+		C1B2C3D4E5F60718293A4B01 /* AutoImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B2C3D4E5F60718293A4B02 /* AutoImport.swift */; };
+		C1B2C3D4E5F60718293A4B03 /* AutoImportGuideView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B2C3D4E5F60718293A4B04 /* AutoImportGuideView.swift */; };
 		A1B2C3D4E5F60718293A4B03 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B04 /* Assets.xcassets */; };
 		DAEC28D91DE09A278CACFA1B /* PickupCodesApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/PickupCodesApp.swift; sourceTree = "<group>"; };
 		FA2EF7AB4EC8D404250C03C4 /* PickupCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Models/PickupCode.swift; sourceTree = "<group>"; };
@@ -25,6 +27,8 @@
 		A63F124ACD9908DFF3463BCB /* AddPickupCodeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Views/AddPickupCodeView.swift; sourceTree = "<group>"; };
 		F4D7FA801F6E7D7AB2BE453D /* PlatformJumpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Views/PlatformJumpView.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B02 /* GlassStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Views/GlassStyle.swift; sourceTree = "<group>"; };
+		C1B2C3D4E5F60718293A4B02 /* AutoImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Services/AutoImport.swift; sourceTree = "<group>"; };
+		C1B2C3D4E5F60718293A4B04 /* AutoImportGuideView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Views/AutoImportGuideView.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B04 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = PickupCodes/Assets.xcassets; sourceTree = "<group>"; };
 		D2A57DC1D883FD21FB995169 /* PickupCodes.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PickupCodes.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DB0F6F37EBEB6EA094891243 = {
@@ -40,6 +44,8 @@
 				A63F124ACD9908DFF3463BCB /* AddPickupCodeView.swift */,
 				F4D7FA801F6E7D7AB2BE453D /* PlatformJumpView.swift */,
 				A1B2C3D4E5F60718293A4B02 /* GlassStyle.swift */,
+				C1B2C3D4E5F60718293A4B02 /* AutoImport.swift */,
+				C1B2C3D4E5F60718293A4B04 /* AutoImportGuideView.swift */,
 				A1B2C3D4E5F60718293A4B04 /* Assets.xcassets */,
 				86024CAD1E83101D97359D73 /* Products */,
 			);
@@ -76,6 +82,8 @@
 				1C0899C0F828C2152A7FA37E /* AddPickupCodeView.swift in Sources */,
 				A2E95061E7207D77EB2CA1C9 /* PlatformJumpView.swift in Sources */,
 				A1B2C3D4E5F60718293A4B01 /* GlassStyle.swift in Sources */,
+				C1B2C3D4E5F60718293A4B01 /* AutoImport.swift in Sources */,
+				C1B2C3D4E5F60718293A4B03 /* AutoImportGuideView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -83,7 +91,9 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A1B2C3D4E5F60718293A4B03 /* Assets.xcassets in Resources */,
+				C1B2C3D4E5F60718293A4B01 /* AutoImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B2C3D4E5F60718293A4B02 /* AutoImport.swift */; };
+		C1B2C3D4E5F60718293A4B03 /* AutoImportGuideView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B2C3D4E5F60718293A4B04 /* AutoImportGuideView.swift */; };
+		A1B2C3D4E5F60718293A4B03 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

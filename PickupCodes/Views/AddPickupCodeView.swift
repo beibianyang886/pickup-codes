@@ -80,6 +80,7 @@ struct AddPickupCodeView: View {
         station = parsed.station
         carrier = parsed.carrier
         platform = parsed.platform
+        if note.isEmpty { note = parsed.note }
         parseFeedback += 1
         parseMessage = "已解析：取件码 \(parsed.code)" +
             (parsed.station.isEmpty ? "" : "，网点 \(parsed.station)") +

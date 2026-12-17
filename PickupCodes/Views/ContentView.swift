@@ -1,7 +1,13 @@
 import SwiftUI
+import SwiftData
 
 struct ContentView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Query(sort: \PickupCode.createdAt, order: .reverse) private var codes: [PickupCode]
+
     @State private var selection = 0
+    @State private var importToast = ""
+    @State private var importFeedback = 0
 
     var body: some View {
         // iOS 26 上系统 Tab 栏自动采用液态玻璃悬浮样式；
@@ -17,9 +23,60 @@ struct ContentView: View {
                     Label("平台取件", systemImage: "arrow.up.forward.app")
                 }
                 .tag(1)
+            AutoImportGuideView()
+                .tabItem {
+                    Label("自动识别", systemImage: "wand.and.stars")
+                }
+                .tag(2)
         }
         .tint(.blue)
         .animation(.pickupSpring, value: selection)
         .sensoryFeedback(.selection, trigger: selection)
+        .sensoryFeedback(.success, trigger: importFeedback)
+        // 快捷指令自动化经 pickupcodes://import?text=... 送入短信，自动解析入库
+        .onOpenURL { url in
+            handleImportURL(url)
+        }
+        .overlay(alignment: .top) {
+            if !importToast.isEmpty {
+                Label(importToast, systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.medium))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .glassCard(cornerRadius: 999, tint: .green)
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.pickupSpring, value: importToast)
+    }
+
+    private func handleImportURL(_ url: URL) {
+        guard let result = AutoImport.parseImportURL(url) else { return }
+        selection = 0
+        guard !result.parsed.isEmpty else {
+            showToast("没识别到取件码")
+            return
+        }
+        let inserted = AutoImport.insert(result.parsed, rawText: result.rawText,
+                                         into: modelContext, existing: codes)
+        if !result.rawText.isEmpty {
+            AutoImport.markImported(
+                fingerprint: AutoImport.fingerprint(of: result.rawText))
+        }
+        importFeedback += 1
+        showToast(inserted > 0
+            ? "已导入取件码 \(result.parsed.map(\.code).joined(separator: "、"))"
+            : "取件码已在列表中")
+    }
+
+    private func showToast(_ message: String) {
+        importToast = message
+        Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            if importToast == message {
+                importToast = ""
+            }
+        }
     }
 }

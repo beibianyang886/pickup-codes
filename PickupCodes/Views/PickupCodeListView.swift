@@ -7,8 +7,8 @@ struct PickupCodeListView: View {
     @Query(sort: \PickupCode.createdAt, order: .reverse) private var codes: [PickupCode]
 
     @State private var showingAdd = false
-    @State private var clipboardSuggestion: ParsedPickup?
-    @State private var lastCheckedClipboard = ""
+    @State private var clipboardCandidates: [ParsedPickup] = []
+    @State private var clipboardRawText = ""
     @State private var feedbackTrigger = 0
 
     private var pending: [PickupCode] { codes.filter { !$0.isPickedUp } }
@@ -19,19 +19,13 @@ struct PickupCodeListView: View {
             ZStack {
                 AppBackground()
                 List {
-                    if let suggestion = clipboardSuggestion {
+                    if !clipboardCandidates.isEmpty {
                         Section {
-                            Button {
-                                withAnimation(.pickupSpring) { addFromClipboard(suggestion) }
-                            } label: {
-                                Label("剪贴板里有取件码 \(suggestion.code)，点此添加",
-                                      systemImage: "doc.on.clipboard")
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 6)
-                            }
-                            .glassButton(prominent: true, tint: .blue)
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
+                            clipboardCard
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                                .listRowInsets(EdgeInsets(top: 5, leading: 16,
+                                                          bottom: 5, trailing: 16))
                         }
                         .transition(.move(edge: .top).combined(with: .opacity))
                     }
@@ -76,7 +70,7 @@ struct PickupCodeListView: View {
                 .scrollEdgeFade()
                 .animation(.pickupSpring, value: codes.map(\.persistentModelID))
                 .animation(.pickupSpring, value: pending.count)
-                .animation(.pickupSpring, value: clipboardSuggestion?.code)
+                .animation(.pickupSpring, value: clipboardCandidates.map(\.code))
             }
             .navigationTitle("取件码")
             .toolbar {
@@ -188,30 +182,97 @@ struct PickupCodeListView: View {
         feedbackTrigger += 1
     }
 
-    /// 剪贴板里有疑似取件短信时给出添加建议（不自动添加）
+    /// 自动识别剪贴板：内容没变不重复读（避免粘贴弹窗骚扰），
+    /// 预检排除纯链接，已导入/已忽略的按指纹去重，
+    /// 识别到取件码时弹富卡片一键导入。
     private func checkClipboard() {
-        guard let text = UIPasteboard.general.string,
-              text != lastCheckedClipboard else { return }
-        lastCheckedClipboard = text
-        withAnimation(.pickupSpring) {
-            if let parsed = PickupCodeParser.parse(text),
-               !codes.contains(where: { $0.code == parsed.code && !$0.isPickedUp }) {
-                clipboardSuggestion = parsed
-            } else {
-                clipboardSuggestion = nil
+        guard AutoImport.clipboardChangedSinceLastCheck else { return }
+        AutoImport.clipboardMightContainPickupText { mightContain in
+            AutoImport.markClipboardChecked()
+            guard mightContain,
+                  let text = UIPasteboard.general.string, !text.isEmpty
+            else { return }
+            let fingerprint = AutoImport.fingerprint(of: text)
+            guard !AutoImport.isImported(fingerprint: fingerprint),
+                  !AutoImport.isDismissed(fingerprint: fingerprint)
+            else { return }
+            let parsed = PickupCodeParser.parseAll(text).filter { candidate in
+                !codes.contains {
+                    $0.code == candidate.code && $0.station == candidate.station
+                        && !$0.isPickedUp
+                }
+            }
+            withAnimation(.pickupSpring) {
+                clipboardCandidates = parsed
+                clipboardRawText = parsed.isEmpty ? "" : text
             }
         }
     }
 
-    private func addFromClipboard(_ parsed: ParsedPickup) {
-        let item = PickupCode(code: parsed.code,
-                              station: parsed.station,
-                              carrier: parsed.carrier,
-                              platform: parsed.platform,
-                              rawText: UIPasteboard.general.string ?? "")
-        modelContext.insert(item)
-        clipboardSuggestion = nil
+    /// 剪贴板自动识别卡片：显示码/驿站/平台，一键导入或忽略
+    private var clipboardCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("自动识别到取件码", systemImage: "wand.and.stars")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.blue)
+            ForEach(clipboardCandidates) { candidate in
+                HStack(spacing: 10) {
+                    Image(systemName: candidate.platform.iconName)
+                        .foregroundStyle(candidate.platform.tintColor)
+                        .frame(width: 36, height: 36)
+                        .glassCard(cornerRadius: 11, tint: candidate.platform.tintColor)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(candidate.code)
+                            .font(.system(.title3, design: .monospaced).bold())
+                        Text([candidate.station, candidate.carrier,
+                              candidate.platform.rawValue]
+                            .filter { !$0.isEmpty }
+                            .joined(separator: " · "))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                }
+            }
+            HStack(spacing: 10) {
+                Button {
+                    importClipboardCandidates()
+                } label: {
+                    Label("导入", systemImage: "tray.and.arrow.down.fill")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .glassButton(prominent: true, tint: .blue)
+                Button("忽略") {
+                    dismissClipboardCandidates()
+                }
+                .glassButton(tint: .gray)
+            }
+        }
+        .padding(14)
+        .glassCard(cornerRadius: 20, tint: .blue)
+    }
+
+    private func importClipboardCandidates() {
+        AutoImport.insert(clipboardCandidates, rawText: clipboardRawText,
+                          into: modelContext, existing: codes)
+        AutoImport.markImported(
+            fingerprint: AutoImport.fingerprint(of: clipboardRawText))
+        withAnimation(.pickupSpring) {
+            clipboardCandidates = []
+            clipboardRawText = ""
+        }
         feedbackTrigger += 1
+    }
+
+    private func dismissClipboardCandidates() {
+        AutoImport.markDismissed(
+            fingerprint: AutoImport.fingerprint(of: clipboardRawText))
+        withAnimation(.pickupSpring) {
+            clipboardCandidates = []
+            clipboardRawText = ""
+        }
     }
 }
 

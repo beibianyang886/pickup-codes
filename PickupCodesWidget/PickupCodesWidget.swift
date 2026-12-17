@@ -74,7 +74,7 @@ struct PickupCodesWidget: Widget {
         }
         .configurationDisplayName("待取件")
         .description("显示待取数量和最近的取件码")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
 
@@ -91,6 +91,8 @@ struct PickupWidgetView: View {
                 emptyView
             } else if family == .systemSmall {
                 smallView
+            } else if family == .systemLarge {
+                largeView
             } else {
                 mediumView
             }
@@ -112,64 +114,132 @@ struct PickupWidgetView: View {
         }
     }
 
+    /// 小号：1 个时大字突出，多个时紧凑列表最多 3 个
     private var smallView: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
                 Image(systemName: "shippingbox.fill")
                     .foregroundStyle(accent)
                 Text("待取 \(snapshot.pendingCount)")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
+                Spacer()
+                if snapshot.pendingCount > 3 {
+                    Text("还有 \(snapshot.pendingCount - 3)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
-            Spacer()
-            if let first = snapshot.items.first {
+            if snapshot.items.count == 1, let first = snapshot.items.first {
+                Spacer()
                 Text(first.code)
                     .font(.system(.title2, design: .monospaced).bold())
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                Text(first.station.isEmpty ? first.platform : first.station)
+                Text(metaText(first))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+            } else {
+                ForEach(snapshot.items.prefix(3)) { item in
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(item.code)
+                            .font(.system(size: 19, design: .monospaced).bold())
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Text(metaText(item))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity,
+               alignment: .topLeading)
     }
 
+    private func metaText(_ item: WidgetPickupItem) -> String {
+        item.station.isEmpty ? item.platform : item.station
+    }
+
+    /// 中号：紧凑列表最多 5 个
     private var mediumView: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
                 Image(systemName: "shippingbox.fill")
                     .foregroundStyle(accent)
                 Text("待取件 \(snapshot.pendingCount) 个")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                 Spacer()
-                Text("取件通")
+                Text(snapshot.pendingCount > 5
+                     ? "还有 \(snapshot.pendingCount - 5) 个…" : "取件通")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-            ForEach(snapshot.items.prefix(3)) { item in
+            ForEach(snapshot.items.prefix(5)) { item in
                 HStack(spacing: 8) {
                     Text(item.code)
-                        .font(.system(.body, design: .monospaced).bold())
+                        .font(.system(size: 17, design: .monospaced).bold())
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                     Spacer()
-                    Text(item.station.isEmpty ? item.platform : item.station)
+                    Text(metaText(item))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             }
-            if snapshot.pendingCount > 3 {
-                Text("还有 \(snapshot.pendingCount - 3) 个…")
-                    .font(.caption2)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity,
+               alignment: .topLeading)
+    }
+
+    /// 大号：最多 9 个，带驿站/平台与等待时长
+    private var largeView: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 5) {
+                Image(systemName: "shippingbox.fill")
+                    .foregroundStyle(accent)
+                Text("待取件 \(snapshot.pendingCount) 个")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Spacer()
+                Text(snapshot.pendingCount > 9
+                     ? "还有 \(snapshot.pendingCount - 9) 个…" : "取件通")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            ForEach(snapshot.items.prefix(9)) { item in
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(item.code)
+                            .font(.system(size: 18, design: .monospaced).bold())
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Text(metaText(item))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Text(item.createdAt, style: .relative)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity,
+               alignment: .topLeading)
     }
 }
 

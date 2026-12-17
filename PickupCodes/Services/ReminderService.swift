@@ -108,7 +108,7 @@ enum ReminderService {
             .sorted { $0.createdAt > $1.createdAt }
         let snapshot = WidgetSnapshot(
             pendingCount: pending.count,
-            items: pending.prefix(6).map {
+            items: pending.prefix(12).map {
                 WidgetPickupItem(id: $0.uuid.uuidString,
                                  code: $0.code,
                                  station: $0.station,

@@ -98,6 +98,9 @@ enum AutoImport {
     // MARK: - 入库（去重）
 
     /// 把解析结果入库；与已有待取件记录同码同站的跳过。
+    /// 每条记录只保存自己那一段原文（parsed.rawText）；
+    /// rawText 参数仅作单条导入且解析未带原文时的兜底，
+    /// 多条导入绝不把整块文本套到每条记录上。
     /// 返回实际新增条数。
     @discardableResult
     static func insert(_ parsedList: [ParsedPickup],
@@ -110,12 +113,14 @@ enum AutoImport {
             let key = parsed.code + "|" + parsed.station
             guard !known.contains(key) else { continue }
             known.insert(key)
+            let ownRawText = !parsed.rawText.isEmpty ? parsed.rawText
+                : (parsedList.count == 1 ? rawText : "")
             newItems.append(PickupCode(code: parsed.code,
                                        station: parsed.station,
                                        carrier: parsed.carrier,
                                        platform: parsed.platform,
                                        note: parsed.note,
-                                       rawText: rawText))
+                                       rawText: ownRawText))
         }
         store.insert(contentsOf: newItems)
         return newItems.count

@@ -217,13 +217,7 @@ struct PickupLiveActivityWidget: Widget {
                           systemImage: "shippingbox.fill")
                         .font(.headline)
                         .foregroundStyle(Color(red: 0.62, green: 0.72, blue: 0.86))
-                }
-                DynamicIslandExpandedRegion(.trailing) {
-                    Text(context.state.oldestCreatedAt, style: .timer)
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: 64)
+                        .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -232,9 +226,11 @@ struct PickupLiveActivityWidget: Widget {
                         HStack(spacing: 6) {
                             if !context.state.nearestStation.isEmpty {
                                 Text(context.state.nearestStation)
+                                    .lineLimit(1)
                             }
                             if context.state.hasOverdue {
                                 Text("已超 24 小时")
+                                    .lineLimit(1)
                                     .foregroundStyle(
                                         Color(red: 0.85, green: 0.55, blue: 0.35))
                             }
@@ -242,6 +238,8 @@ struct PickupLiveActivityWidget: Widget {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     }
+                    // 展开态圆角较大，底部区左右加内边距避免驿站名贴边裁切
+                    .padding(.horizontal, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } compactLeading: {

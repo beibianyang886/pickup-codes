@@ -13,6 +13,8 @@ struct ContentView: View {
     @State private var showingSplash = true
     /// 冷启动自动检查到的新版（弹窗展示，同一版本只弹一次）
     @State private var pendingUpdate: UpdateInfo?
+    /// 首次启动配置引导（未看过才弹，开屏结束后呈现）
+    @State private var showingOnboarding = false
 
     var body: some View {
         // iOS 26 上系统 Tab 栏自动采用液态玻璃悬浮样式；
@@ -85,6 +87,15 @@ struct ContentView: View {
         .sheet(item: $pendingUpdate) { info in
             UpdatePromptView(info: info)
         }
+        .fullScreenCover(isPresented: $showingOnboarding) {
+            OnboardingView { showingOnboarding = false }
+        }
+        .task {
+            // 首次启动：等开屏结束再弹配置引导，可跳过
+            guard !Onboarding.hasSeen else { return }
+            try? await Task.sleep(for: .seconds(1.6))
+            if !Onboarding.hasSeen { showingOnboarding = true }
+        }
         // 数据变化统一同步：超时提醒重排 + 小组件快照 + 灵动岛。
         // 签名覆盖增删、标记已取/恢复、驿站变更，覆盖所有入口。
         .onChangeCompat(of: codesSignature) { _ in
@@ -111,6 +122,8 @@ struct ContentView: View {
     }
 
     private func checkForUpdateOnLaunch() async {
+        // 首次启动先看配置引导，更新弹窗下次冷启动再说，不叠弹
+        guard Onboarding.hasSeen else { return }
         guard case .updateAvailable(let info) = await UpdateChecker.check() else { return }
         // 同一版本只弹一次；关于页手动检查不受此限
         guard info.build > UpdateChecker.lastPromptedBuild else { return }

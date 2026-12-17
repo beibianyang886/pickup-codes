@@ -13,7 +13,7 @@
 - **自动识别（快捷指令）**：「自动识别」Tab 有引导页。iOS 禁止 App 直接读短信收件箱，靠快捷指令自动化（信息包含「取件码」触发 → URL 编码 → 打开 `pickupcodes://import?text=...`）把短信送进 App 自动解析入库；也可分享短信到快捷指令导入。未做分享扩展：需 App Group + 第二个 target，免费 Apple ID / AltStore 重签易失效，URL scheme 更稳。
 - **平台跳转**：拼多多 / 菜鸟 / 淘宝 / 京东 / 抖音以各平台 App 图标平铺（类似主屏幕图标排布，不用液态玻璃大卡片），点图标一键跳取件码页，没装 App 时打开网页版。
 - **关于页**：独立「关于」Tab（info.circle），大圆角分组卡样式：取件通图标/名称/副标题、GitHub 仓库跳转（https://github.com/beibianyang886/pickup-codes）、检查更新（build 号与 Release 的 `build-N` 对应，打包时由 workflow 注入 run number；仓库为 Private，未登录时 GitHub API 检测不到最新版，会提示登录后到 Releases 页查看）、支持的系统与当前 iOS 版本、说明卡，意见反馈卡（Bug 反馈邮箱 beibianyang886@gmail.com 点击发邮件、QQ 3620633604 点击复制、感谢文案），底部 Version / Developed by Chris。
-- **超时提醒 + 灵动岛**：待取件码添加满 24 小时本地推送提醒、满 48 小时再提醒一次（文案含取件码与驿站，标记已取/删除自动取消）；有待取件时启动 Live Activity，灵动岛（展开/紧凑/最小）与锁屏显示待取数量、最近取件码、已等待时长与超 24 小时状态，全部取完自动结束。关于页可开关（默认开，首次请求通知授权；灵动岛需系统设置允许「实时活动」）。
+- **超时提醒 + 灵动岛**：待取件码添加满 24 小时本地推送提醒、满 48 小时再提醒一次（文案含取件码与驿站，标记已取/删除自动取消）；有待取件时启动 Live Activity，灵动岛（展开/紧凑/最小）与锁屏显示待取数量、最近取件码、已等待时长与超 24 小时状态，全部取完自动结束。关于页可开关（默认开，首次请求通知授权；灵动岛需 iOS 16.1+ 且系统设置允许「实时活动」）。
 - **桌面小组件**：小/中尺寸显示待取数量与最近取件码（中尺寸最多 3 条），无待取时显示完成状态；数据经 App Group `group.com.chris.pickupcodes` 快照共享，主 App 数据变化即刷新。Widget 与 Live Activity 共用 `PickupCodesWidget` extension（Bundle ID `com.chris.pickupcodes.widget`）。
 - **搜索与筛选**：首页搜索框匹配码/驿站/快递/平台/备注；筛选 chips 按状态（全部/待取/已取）与平台过滤；已取件默认折叠为归档区，点组头展开，搜索/筛选时自动展开。
 - **同驿站分组**：待取列表按驿站分组（组头驿站名 + 数量），无驿站归「未标注」放最后，去一趟同站一次取完。
@@ -26,8 +26,9 @@
 - **精致交互**：玻璃按钮按压形变与高光跟随（`.interactive()`）、卡片出现/标记已取/列表增删的 spring 弹性动画、滑动操作全滑、复制成功与标记已取的触感反馈（`sensoryFeedback`）、Tab 切换动画与轻触感、详情页大字码入场弹性动画、平台按钮错峰入场、空状态玻璃圆徽插画式排版。
 - **滚动顶部渐变**：取消顶部分割线，内容滚到导航栏下方渐变透明。iOS 26 用系统 `scrollEdgeEffectStyle(.soft)`；低版本用自定义顶部渐变遮罩 + 隐藏导航栏背景/分割线（`UINavigationBarAppearance` 去 shadow）。列表、平台跳转、详情页均已应用。
 - **App 图标**：液态玻璃质感图标（渐变玻璃卡 + 包裹 + 二维码徽标），1024×1024 无透明通道，位于 `PickupCodes/Assets.xcassets/AppIcon.appiconset/`。
-- **参考实现**：借鉴 conorluddy/LiquidGlassReference、muhittincamdali/LiquidGlassKit 的原生 glassEffect + iOS 17 Material 双路径写法，未引入第三方依赖；iOS 26 顶边只用系统 scroll edge 渐变、不叠手动遮罩，避免发灰。
-- **兼容**：部署目标保持 iOS 17.0；iOS 17–25 自动回退毛玻璃（`.ultraThinMaterial`）卡片与 bordered 按钮，动画与触感保留。编译需 iOS 26 SDK（Xcode 26+），故 Actions runner 为 macos-26（macos-15 默认 Xcode 16.4 不含 iOS 26 SDK）。
+- **参考实现**：借鉴 conorluddy/LiquidGlassReference、muhittincamdali/LiquidGlassKit 的原生 glassEffect + Material 回退写法，未引入第三方依赖；iOS 26 顶边只用系统 scroll edge 渐变、不叠手动遮罩，避免发灰。
+- **兼容（最低 iOS 16.0，按版本适配）**：主 App 与 Widget extension 部署目标均为 iOS 16.0。iOS 26 用真液态玻璃；17–25 用 `.ultraThinMaterial` 毛玻璃 + 系统 `sensoryFeedback` 触感 + symbolEffect 图标切换；16 用 `.thinMaterial` 基础毛玻璃（描边/阴影补层次）+ UIKit 触感回退 + 淡入淡出图标切换。灵动岛 Live Activity 需 iOS 16.1+（16.0 跳过，保留桌面小组件与 24/48 小时超时推送）；小组件背景 17+ 用 `containerBackground`、16 用渐变背景兜底。编译需 iOS 26 SDK（Xcode 26+），故 Actions runner 为 macos-26（macos-15 默认 Xcode 16.4 不含 iOS 26 SDK）。
+- **数据层**：Codable JSON 文件存储（Application Support/PickupCodes/codes.json，原子写）+ ObservableObject Store，不再依赖 SwiftData。升级自旧 SwiftData 版时首次启动尝试只读迁移旧 `default.store`（SQLite 动态探测表/列）；迁移不到时从空列表开始，可用关于页备份 JSON 导入兜底——升级前建议先导出一份备份。
 
 ## 平台跳转 Scheme
 
@@ -43,7 +44,7 @@
 
 ## 打包 IPA
 
-工程为 SwiftUI + SwiftData，iOS 17+，Bundle ID `com.chris.pickupcodes`。
+工程为 SwiftUI + Codable 文件存储，iOS 16+（灵动岛 16.1+），Bundle ID `com.chris.pickupcodes`。
 
 推到 GitHub 后 Actions（`.github/workflows/build-ipa.yml`，macos-26，Xcode 26 / iOS 26 SDK）会自动免签名打包未签名 IPA，并发布到仓库 Release（tag `build-<run_number>`，标题「取件通 build-N」，正文写入本次 commit message 作为更新内容，build 号注入 `CURRENT_PROJECT_VERSION` 与 tag 对应），同时上传 Artifact。
 

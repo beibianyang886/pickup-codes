@@ -22,6 +22,13 @@ enum AppPalette {
             : UIColor(red: 0.25, green: 0.36, blue: 0.52, alpha: 1)
     })
 
+    /// App 背景顶部同色：固定栏实底用，与背景无缝融合
+    static let backgroundTop = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.055, green: 0.060, blue: 0.075, alpha: 1)
+            : UIColor(red: 0.975, green: 0.980, blue: 0.990, alpha: 1)
+    })
+
     /// 中性图标徽底色
     static let badge = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark

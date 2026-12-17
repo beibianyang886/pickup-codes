@@ -5,7 +5,7 @@ import Foundation
 /// 本文件同时编进主 App 与 Widget extension 两个 target，
 /// 数据经 App Group 的 UserDefaults 传递（JSON 编码）。
 enum WidgetShared {
-    static let appGroupID = "group.com.chris.pickupcodes"
+    static let appGroupID = "group.32d6c0f6743372d6.1"
     static let snapshotKey = "widget.pendingSnapshot"
 
     static var defaults: UserDefaults? {

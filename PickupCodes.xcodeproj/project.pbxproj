@@ -19,6 +19,7 @@
 		D1B2C3D4E5F60718293A4B01 /* SplashView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1B2C3D4E5F60718293A4B02 /* SplashView.swift */; };
 		D1B2C3D4E5F60718293A4B03 /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1B2C3D4E5F60718293A4B04 /* AboutView.swift */; };
 		F2B2C3D4E5F60718293A4B01 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2B2C3D4E5F60718293A4B02 /* OnboardingView.swift */; };
+		F3B2C3D4E5F60718293A4B01 /* ThemeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3B2C3D4E5F60718293A4B02 /* ThemeView.swift */; };
 		D1B2C3D4E5F60718293A4B05 /* UpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1B2C3D4E5F60718293A4B06 /* UpdateChecker.swift */; };
 		E1B2C3D4E5F60718293A4B01 /* ReminderService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B2C3D4E5F60718293A4B02 /* ReminderService.swift */; };
 		E1B2C3D4E5F60718293A4B03 /* BackupService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B2C3D4E5F60718293A4B04 /* BackupService.swift */; };
@@ -43,6 +44,7 @@
 		D1B2C3D4E5F60718293A4B02 /* SplashView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Views/SplashView.swift; sourceTree = "<group>"; };
 		D1B2C3D4E5F60718293A4B04 /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Views/AboutView.swift; sourceTree = "<group>"; };
 		F2B2C3D4E5F60718293A4B02 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Views/OnboardingView.swift; sourceTree = "<group>"; };
+		F3B2C3D4E5F60718293A4B02 /* ThemeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Views/ThemeView.swift; sourceTree = "<group>"; };
 		D1B2C3D4E5F60718293A4B06 /* UpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Services/UpdateChecker.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B04 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = PickupCodes/Assets.xcassets; sourceTree = "<group>"; };
 		E1B2C3D4E5F60718293A4B02 /* ReminderService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Services/ReminderService.swift; sourceTree = "<group>"; };
@@ -73,6 +75,7 @@
 				D1B2C3D4E5F60718293A4B02 /* SplashView.swift */,
 				D1B2C3D4E5F60718293A4B04 /* AboutView.swift */,
 				F2B2C3D4E5F60718293A4B02 /* OnboardingView.swift */,
+				F3B2C3D4E5F60718293A4B02 /* ThemeView.swift */,
 				D1B2C3D4E5F60718293A4B06 /* UpdateChecker.swift */,
 				A1B2C3D4E5F60718293A4B04 /* Assets.xcassets */,
 				E1B2C3D4E5F60718293A4B02 /* ReminderService.swift */,
@@ -123,6 +126,7 @@
 				D1B2C3D4E5F60718293A4B01 /* SplashView.swift in Sources */,
 				D1B2C3D4E5F60718293A4B03 /* AboutView.swift in Sources */,
 				F2B2C3D4E5F60718293A4B01 /* OnboardingView.swift in Sources */,
+				F3B2C3D4E5F60718293A4B01 /* ThemeView.swift in Sources */,
 				D1B2C3D4E5F60718293A4B05 /* UpdateChecker.swift in Sources */,
 				E1B2C3D4E5F60718293A4B01 /* ReminderService.swift in Sources */,
 				E1B2C3D4E5F60718293A4B03 /* BackupService.swift in Sources */,

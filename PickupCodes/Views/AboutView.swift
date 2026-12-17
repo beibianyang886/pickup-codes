@@ -14,20 +14,11 @@ struct AboutView: View {
     @State private var checking = false
     @State private var statusMessage = ""
     @State private var hasUpdate = false
+    /// 手动检查到的新版（弹窗展示更新内容，不受「只弹一次」限制）
+    @State private var pendingUpdate: UpdateInfo?
 
-    private static let repoURL = URL(string: "https://github.com/beibianyang886/pickup-codes")!
-    private static let releasesURL = URL(string: "https://github.com/beibianyang886/pickup-codes/releases/latest")!
-    private static let apiURL = URL(string: "https://api.github.com/repos/beibianyang886/pickup-codes/releases/latest")!
-
-    private var version: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
-    }
-
-    private var build: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
-    }
-
-    private var currentBuild: Int { Int(build) ?? 0 }
+    private var version: String { UpdateChecker.currentVersion }
+    private var build: String { UpdateChecker.currentBuildString }
 
     var body: some View {
         NavigationStack {
@@ -62,6 +53,9 @@ struct AboutView: View {
                 }
             }
             .onDisappear { appeared = false }
+            .sheet(item: $pendingUpdate) { info in
+                UpdatePromptView(info: info)
+            }
         }
     }
 
@@ -101,7 +95,7 @@ struct AboutView: View {
 
             // GitHub 仓库：蓝色链接行
             Button {
-                openURL(Self.repoURL)
+                openURL(UpdateChecker.repoURL)
             } label: {
                 HStack(spacing: 14) {
                     Image(systemName: "chevron.left.forwardslash.chevron.right")
@@ -161,7 +155,7 @@ struct AboutView: View {
 
             if hasUpdate {
                 Button {
-                    openURL(Self.releasesURL)
+                    openURL(UpdateChecker.releasesURL)
                 } label: {
                     Label("去下载新版", systemImage: "arrow.down.circle")
                         .frame(maxWidth: .infinity)
@@ -233,28 +227,18 @@ struct AboutView: View {
         hasUpdate = false
         defer { checking = false }
 
-        var request = URLRequest(url: Self.apiURL)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.timeoutInterval = 15
-
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            guard status == 200,
-                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let tag = json["tag_name"] as? String else {
-                // 私有仓库未登录返回 404，属预期情况
-                statusMessage = "仓库是私有的，未登录检测不到最新版。点「GitHub 仓库」登录后到 Releases 页查看。"
-                return
-            }
-            let latestBuild = Int(tag.replacingOccurrences(of: "build-", with: "")) ?? 0
-            if latestBuild > currentBuild {
-                hasUpdate = true
-                statusMessage = "有新版 \(tag)（当前 build-\(currentBuild)），下载后重新签名安装。"
-            } else {
-                statusMessage = "已是最新版（\(tag)）。"
-            }
-        } catch {
+        switch await UpdateChecker.check() {
+        case .updateAvailable(let info):
+            hasUpdate = true
+            statusMessage = "有新版 \(info.tag)（当前 build-\(UpdateChecker.currentBuild)），下载后重新签名安装。"
+            // 手动检查直接弹窗展示版本与更新内容，不受「只弹一次」限制
+            pendingUpdate = info
+        case .upToDate(let tag):
+            statusMessage = "已是最新版（\(tag)）。"
+        case .privateOrNotFound:
+            // 私有仓库未登录返回 404，属预期情况
+            statusMessage = "仓库是私有的，未登录检测不到最新版。点「GitHub 仓库」登录后到 Releases 页查看。"
+        case .failed:
             statusMessage = "检测失败（网络问题）。仓库是私有的，也可点「GitHub 仓库」登录后到 Releases 页查看。"
         }
     }

@@ -11,6 +11,8 @@ struct ContentView: View {
     /// 开屏只在冷启动播一次：状态挂在根视图上，
     /// 切后台再回来根视图不重建，不会重播。
     @State private var showingSplash = true
+    /// 冷启动自动检查到的新版（弹窗展示，同一版本只弹一次）
+    @State private var pendingUpdate: UpdateInfo?
 
     var body: some View {
         // iOS 26 上系统 Tab 栏自动采用液态玻璃悬浮样式；
@@ -74,6 +76,23 @@ struct ContentView: View {
             try? await Task.sleep(for: .seconds(1.2))
             dismissSplash()
         }
+        .task {
+            // 冷启动自动检查更新：等开屏结束再弹，不抢开屏；
+            // 私有仓库 API 404 / 网络失败时静默，不打扰。
+            try? await Task.sleep(for: .seconds(1.8))
+            await checkForUpdateOnLaunch()
+        }
+        .sheet(item: $pendingUpdate) { info in
+            UpdatePromptView(info: info)
+        }
+    }
+
+    private func checkForUpdateOnLaunch() async {
+        guard case .updateAvailable(let info) = await UpdateChecker.check() else { return }
+        // 同一版本只弹一次；关于页手动检查不受此限
+        guard info.build > UpdateChecker.lastPromptedBuild else { return }
+        UpdateChecker.markPrompted(build: info.build)
+        pendingUpdate = info
     }
 
     private func dismissSplash() {

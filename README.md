@@ -13,6 +13,7 @@
 - **自动识别（快捷指令）**：「自动识别」Tab 有引导页。iOS 禁止 App 直接读短信收件箱，靠快捷指令自动化（信息包含「取件码」触发 → URL 编码 → 打开 `pickupcodes://import?text=...`）把短信送进 App 自动解析入库；也可分享短信到快捷指令导入。未做分享扩展：需 App Group + 第二个 target，免费 Apple ID / AltStore 重签易失效，URL scheme 更稳。
 - **平台跳转**：拼多多 / 菜鸟 / 淘宝 / 京东 / 抖音以各平台 App 图标平铺（类似主屏幕图标排布，不用液态玻璃大卡片），点图标一键跳取件码页，没装 App 时打开网页版。
 - **关于页**：独立「关于」Tab（info.circle），大圆角分组卡样式：取件通图标/名称/副标题、GitHub 仓库跳转（https://github.com/beibianyang886/pickup-codes）、检查更新（build 号与 Release 的 `build-N` 对应，打包时由 workflow 注入 run number；仓库为 Private，未登录时 GitHub API 检测不到最新版，会提示登录后到 Releases 页查看）、支持的系统与当前 iOS 版本、说明卡，底部 Version / Developed by Chris。
+- **更新弹窗**：冷启动自动检查更新（开屏后），发现新版弹窗写明新版本号、更新内容（GitHub Release 正文，workflow 发布时写入本次 commit message）和当前版本，「去下载」跳 Releases 页、「稍后再说」关闭，同一版本只弹一次；关于页手动检查不受限、同样弹窗展示。仓库为 Private 时 API 返回 404，自动检查静默不打扰。
 
 ## 液态玻璃与精致交互（iOS 26）
 
@@ -39,7 +40,7 @@
 
 工程为 SwiftUI + SwiftData，iOS 17+，Bundle ID `com.chris.pickupcodes`。
 
-推到 GitHub 后 Actions（`.github/workflows/build-ipa.yml`，macos-26，Xcode 26 / iOS 26 SDK）会自动免签名打包未签名 IPA，并发布到仓库 Release（tag `build-<run_number>`），同时上传 Artifact。
+推到 GitHub 后 Actions（`.github/workflows/build-ipa.yml`，macos-26，Xcode 26 / iOS 26 SDK）会自动免签名打包未签名 IPA，并发布到仓库 Release（tag `build-<run_number>`，标题「取件通 build-N」，正文写入本次 commit message 作为更新内容，build 号注入 `CURRENT_PROJECT_VERSION` 与 tag 对应），同时上传 Artifact。
 
 本地有 Mac 时也可直接用 Xcode 打开 `PickupCodes.xcodeproj` 运行。
 

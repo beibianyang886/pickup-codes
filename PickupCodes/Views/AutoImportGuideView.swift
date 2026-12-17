@@ -1,5 +1,4 @@
 import SwiftUI
-import SwiftData
 import UIKit
 
 /// 自动识别页：剪贴板一键识别 + 快捷指令自动化引导。
@@ -9,8 +8,8 @@ import UIKit
 /// URL scheme（pickupcodes://import）+ 快捷指令更稳，效果接近：
 /// 短信一来自动化就把文本送进 App 自动解析入库。
 struct AutoImportGuideView: View {
-    @Environment(\.modelContext) private var modelContext
-    @Query(sort: \PickupCode.createdAt, order: .reverse) private var codes: [PickupCode]
+    @EnvironmentObject private var store: PickupStore
+    private var codes: [PickupCode] { store.codes }
 
     @State private var clipboardMessage = ""
     @State private var feedbackTrigger = 0
@@ -34,7 +33,7 @@ struct AutoImportGuideView: View {
                 .scrollEdgeFade()
             }
             .navigationTitle("自动识别")
-            .sensoryFeedback(.success, trigger: feedbackTrigger)
+            .sensoryFeedbackCompat(.success, trigger: feedbackTrigger)
         }
     }
 
@@ -167,7 +166,7 @@ struct AutoImportGuideView: View {
             return
         }
         let inserted = AutoImport.insert(parsed, rawText: text,
-                                         into: modelContext, existing: codes)
+                                         into: store)
         AutoImport.markImported(fingerprint: AutoImport.fingerprint(of: text))
         feedbackTrigger += 1
         clipboardMessage = inserted > 0

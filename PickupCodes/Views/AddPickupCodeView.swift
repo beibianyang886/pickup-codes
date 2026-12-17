@@ -3,7 +3,7 @@ import UIKit
 
 /// 添加取件码：粘贴短信自动解析 / 手动输入
 struct AddPickupCodeView: View {
-    @Environment(\.modelContext) private var modelContext
+    @EnvironmentObject private var store: PickupStore
     @Environment(\.dismiss) private var dismiss
 
     @State private var smsText = ""
@@ -58,7 +58,7 @@ struct AddPickupCodeView: View {
             .background(AppBackground())
             .navigationTitle("添加取件码")
             .navigationBarTitleDisplayMode(.inline)
-            .sensoryFeedback(.success, trigger: parseFeedback)
+            .sensoryFeedbackCompat(.success, trigger: parseFeedback)
             .animation(.pickupSpring, value: parseMessage)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -98,7 +98,7 @@ struct AddPickupCodeView: View {
             note: note.trimmingCharacters(in: .whitespaces),
             rawText: smsText
         )
-        modelContext.insert(item)
+        store.insert(item)
         dismiss()
     }
 }

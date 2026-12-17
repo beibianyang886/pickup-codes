@@ -3,9 +3,14 @@ import UIKit
 
 /// 取件码详情：大字展示，方便在驿站出示（液态玻璃大卡片）
 struct PickupCodeDetailView: View {
-    @Bindable var item: PickupCode
+    /// 入口传入的记录快照；展示以 Store 里的最新值为准（标记已取即时刷新）。
+    let initialItem: PickupCode
+    @EnvironmentObject private var store: PickupStore
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var modelContext
+
+    private var item: PickupCode {
+        store.item(id: initialItem.uuid) ?? initialItem
+    }
     @State private var copied = false
     @State private var appeared = false
     @State private var copyFeedback = 0
@@ -27,8 +32,8 @@ struct PickupCodeDetailView: View {
         }
         .navigationTitle("取件码详情")
         .navigationBarTitleDisplayMode(.inline)
-        .sensoryFeedback(.success, trigger: copyFeedback)
-        .sensoryFeedback(.impact(weight: .medium), trigger: actionFeedback)
+        .sensoryFeedbackCompat(.success, trigger: copyFeedback)
+        .sensoryFeedbackCompat(.impactMedium, trigger: actionFeedback)
         .onAppear {
             withAnimation(.spring(response: 0.55, dampingFraction: 0.72)) {
                 appeared = true
@@ -99,14 +104,13 @@ struct PickupCodeDetailView: View {
                       systemImage: copied ? "checkmark" : "doc.on.doc")
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
-                    .contentTransition(.symbolEffect(.replace))
+                    .symbolReplaceTransition()
             }
             .glassButton(tint: AppPalette.accent)
 
             Button {
                 withAnimation(.pickupSpring) {
-                    item.isPickedUp.toggle()
-                    item.pickedUpAt = item.isPickedUp ? Date() : nil
+                    store.togglePickedUp(id: item.uuid)
                 }
                 actionFeedback += 1
             } label: {
@@ -114,7 +118,7 @@ struct PickupCodeDetailView: View {
                       systemImage: item.isPickedUp ? "arrow.uturn.backward" : "checkmark.circle")
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
-                    .contentTransition(.symbolEffect(.replace))
+                    .symbolReplaceTransition()
             }
             .glassButton(prominent: true, tint: AppPalette.accent)
         }
@@ -156,7 +160,7 @@ struct PickupCodeDetailView: View {
     private var deleteButton: some View {
         Button(role: .destructive) {
             actionFeedback += 1
-            modelContext.delete(item)
+            store.delete(id: item.uuid)
             dismiss()
         } label: {
             Label("删除这条取件码", systemImage: "trash")

@@ -1,4 +1,3 @@
-import SwiftData
 import SwiftUI
 import UIKit
 
@@ -10,9 +9,8 @@ import UIKit
 /// 此时如实提示并引导打开 Releases 页登录查看。
 struct AboutView: View {
     @Environment(\.openURL) private var openURL
-    @Environment(\.modelContext) private var modelContext
-    @Query(sort: \PickupCode.createdAt, order: .reverse)
-    private var codes: [PickupCode]
+    @EnvironmentObject private var store: PickupStore
+    private var codes: [PickupCode] { store.codes }
     @AppStorage(ReminderService.enabledKey)
     private var reminderEnabled = true
     @State private var showingExporter = false
@@ -213,7 +211,7 @@ struct AboutView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("超时提醒与灵动岛")
                         .font(.body.weight(.medium))
-                    Text("待取满 24 / 48 小时推送；灵动岛与锁屏显示待取")
+                    Text("待取满 24 / 48 小时推送；灵动岛需 iOS 16.1+")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -221,7 +219,7 @@ struct AboutView: View {
                 Toggle("", isOn: $reminderEnabled)
                     .labelsHidden()
                     .tint(AppPalette.accent)
-                    .onChange(of: reminderEnabled) { _, enabled in
+                    .onChangeCompat(of: reminderEnabled) { enabled in
                         if enabled {
                             ReminderService.requestAuthorizationIfNeeded()
                         }
@@ -298,7 +296,7 @@ struct AboutView: View {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url),
               let outcome = BackupService.importData(
-                  data, into: modelContext, existing: codes)
+                  data, into: store)
         else {
             backupMessage = "导入失败：文件不是取件通备份 JSON。"
             return
@@ -311,7 +309,7 @@ struct AboutView: View {
 
     private var systemCard: some View {
         VStack(spacing: 0) {
-            infoRow(title: "支持的系统", value: "iOS 17.0+")
+            infoRow(title: "支持的系统", value: "iOS 16.0+")
             Divider()
             infoRow(title: "iOS", value: UIDevice.current.systemVersion)
         }

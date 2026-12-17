@@ -41,17 +41,19 @@ enum ReminderService {
 
     // MARK: - 灵动岛 Live Activity
 
-    /// 上次推送的活动状态，相同则不重复 update，避免频繁刷新。
-    private static var lastActivityState: PickupActivityAttributes.ContentState?
+    /// 上次推送的活动状态签名，相同则不重复 update，避免频繁刷新。
+    /// 用字符串签名而非 ContentState，避免 iOS 16.0 引用 16.1 类型。
+    private static var lastActivitySignature: String?
 
-    /// 有待取件时启动 / 更新 Live Activity（灵动岛 + 锁屏），
-    /// 全部取完自动结束。开关关闭时同样结束。
+    /// 有待取件时启动 / 更新 Live Activity（灵动岛 + 锁屏，iOS 16.1+），
+    /// 全部取完自动结束。开关关闭时同样结束；iOS 16.0 直接跳过。
     private static func syncLiveActivity(codes: [PickupCode]) {
+        guard #available(iOS 16.1, *) else { return }
         let pending = codes.filter { !$0.isPickedUp }
             .sorted { $0.createdAt > $1.createdAt }
         guard isEnabled, let nearest = pending.first,
               let oldest = pending.last else {
-            lastActivityState = nil
+            lastActivitySignature = nil
             Task {
                 for activity in Activity<PickupActivityAttributes>.activities {
                     await activity.end(nil, dismissalPolicy: .immediate)
@@ -65,8 +67,12 @@ enum ReminderService {
             nearestStation: nearest.station,
             oldestCreatedAt: oldest.createdAt,
             hasOverdue: Date().timeIntervalSince(oldest.createdAt) > 24 * 3600)
-        guard state != lastActivityState else { return }
-        lastActivityState = state
+        let signature = "\(state.pendingCount)|\(state.nearestCode)"
+            + "|\(state.nearestStation)"
+            + "|\(state.oldestCreatedAt.timeIntervalSince1970)"
+            + "|\(state.hasOverdue)"
+        guard signature != lastActivitySignature else { return }
+        lastActivitySignature = signature
         Task {
             let content = ActivityContent(state: state, staleDate: nil)
             if let activity = Activity<PickupActivityAttributes>.activities.first {

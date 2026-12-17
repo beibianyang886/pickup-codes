@@ -77,10 +77,13 @@ enum PickupCodeParser {
             return parseSegment(halfWidth)
         }
 
-        // 多个码：按【抬头】和换行切段，逐段独立解析。
+        // 多个码：按【抬头】/「您的」/句号与逗号分句/取件码标签切段，
+        // 逐段独立解析。无抬头整块复制（抬头被去掉）也能切开，
+        // 不能把整段算出的一组驿站/快递/平台套到所有码上。
+        let messageSegments = segments(of: halfWidth)
         var results: [ParsedPickup] = []
         var seen = Set<String>()
-        for segment in segments(of: halfWidth) {
+        for segment in messageSegments {
             for parsed in parseSegment(segment) {
                 let key = parsed.code + "|" + parsed.station
                 if seen.insert(key).inserted {
@@ -88,28 +91,30 @@ enum PickupCodeParser {
                 }
             }
         }
-        // 分段没切出全部码（如一条短信多个码、码与驿站不在同一行）时，
-        // 缺失的码用整段信息兜底补上，不丢码。
+        // 分段没切出全部码时，缺失的码只用含它自己的那一段补，
+        // 定位不到就驿站/快递留空、平台归短信、原文留空，
+        // 绝不借整段信息（曾导致无抬头 6 条全串成京东/快递柜/中通）。
         let foundCodes = Set(results.map(\.code))
         let missing = allCodes.filter { !foundCodes.contains($0) }
-        if !missing.isEmpty {
-            let station = extractStation(from: whole)
-            let carrier = extractCarrier(from: whole)
-            let platform = detectPlatform(from: whole)
-            let note = extractNote(from: whole)
-            let allSegments = segments(of: halfWidth)
-            for code in missing {
-                // 原文只取含该码的那一段；定位不到宁可留空，
-                // 绝不把整块文本塞进单条记录。
-                let ownSegment = allSegments.first {
-                    $0.uppercased().contains(code)
-                } ?? ""
-                results.append(ParsedPickup(code: code, station: station,
-                                            carrier: carrier, platform: platform,
-                                            note: note, rawText: ownSegment))
+        for code in missing {
+            let ownSegment = messageSegments.first {
+                $0.uppercased().contains(code)
+            } ?? ""
+            if ownSegment.isEmpty {
+                results.append(ParsedPickup(code: code))
+            } else {
+                let cleaned = ownSegment.replacingOccurrences(of: "\n", with: " ")
+                results.append(ParsedPickup(
+                    code: code,
+                    station: extractStation(from: cleaned),
+                    carrier: extractCarrier(from: cleaned),
+                    platform: detectPlatform(from: cleaned),
+                    note: extractNote(from: cleaned),
+                    rawText: ownSegment.trimmingCharacters(
+                        in: .whitespacesAndNewlines)))
             }
         }
-        return results.isEmpty ? parseSegment(halfWidth) : results
+        return results
     }
 
     /// 单段文本解析：段内所有码共用本段的驿站/快递/平台/备注。
@@ -128,46 +133,237 @@ enum PickupCodeParser {
         }
     }
 
-    /// 把多条拼在一起的文本切段：每个【抬头】开启新段（同行拼多条也切）；
-    /// 抬头不足两个时按行切，【开头的行断段、无抬头的行并入当前段
-    /// （同一条短信的续行）。
+    /// 把多条拼在一起的文本切段，依次尝试：
+    /// 1. 每个【抬头】开启新段（同行拼多条也切）；
+    /// 2. 无抬头时每个句首「您的」开启新段（整块复制抬头被去掉的常见形态）；
+    /// 3. 按句号/逗号/换行分句分组：当前组已有码、下一句又有码或
+    ///    是新短信开头（您的/快递包裹…）就断段，无码的续句并入当前组；
+    /// 4. 仍是一段多码时按每个取件码标签位置切。
     private static func segments(of text: String) -> [String] {
-        if let regex = try? NSRegularExpression(pattern: "【[^】]{1,30}】") {
-            let range = NSRange(text.startIndex..., in: text)
-            let headers = regex.matches(in: text, range: range)
-                .compactMap { Range($0.range, in: text) }
-            if headers.count >= 2 {
-                var result: [String] = []
-                let prefix = String(text[..<headers[0].lowerBound])
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                if !prefix.isEmpty { result.append(prefix) }
-                for (index, header) in headers.enumerated() {
-                    let end = index + 1 < headers.count
-                        ? headers[index + 1].lowerBound : text.endIndex
-                    let segment = String(text[header.lowerBound..<end])
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !segment.isEmpty { result.append(segment) }
-                }
-                return result
+        if let byHeader = headerSegments(of: text) {
+            return byHeader
+        }
+        if let byGreeting = greetingSegments(of: text) {
+            return byGreeting
+        }
+        let byClause = clauseSegments(of: text)
+        if byClause.count >= 2 {
+            return byClause
+        }
+        if let byLabel = labelSegments(of: text) {
+            return byLabel
+        }
+        return byClause.isEmpty ? [text] : byClause
+    }
+
+    /// 按【抬头】切段；抬头不足两个返回 nil。
+    private static func headerSegments(of text: String) -> [String]? {
+        guard let regex = try? NSRegularExpression(pattern: "【[^】]{1,30}】")
+        else { return nil }
+        let range = NSRange(text.startIndex..., in: text)
+        let headers = regex.matches(in: text, range: range)
+            .compactMap { Range($0.range, in: text) }
+        guard headers.count >= 2 else { return nil }
+        var result: [String] = []
+        let prefix = String(text[..<headers[0].lowerBound])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !prefix.isEmpty { result.append(prefix) }
+        for (index, header) in headers.enumerated() {
+            let end = index + 1 < headers.count
+                ? headers[index + 1].lowerBound : text.endIndex
+            let segment = String(text[header.lowerBound..<end])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !segment.isEmpty { result.append(segment) }
+        }
+        return result
+    }
+
+    /// 按句首「您的」切段：无抬头整块如
+    /// 「您的申通包裹…取件码A。您的韵达包裹…取件码B」逐条切开。
+    /// 至少两个「您的」且至少两段含码才采用；无码段（如「您的包裹
+    /// 已到站。」与下一段的取件码分属两句）并入下一段。
+    private static func greetingSegments(of text: String) -> [String]? {
+        let pattern = "(?:^|[。！？!?；;\\n]\\s*)(您的)"
+        guard let regex = try? NSRegularExpression(pattern: pattern)
+        else { return nil }
+        let range = NSRange(text.startIndex..., in: text)
+        let starts = regex.matches(in: text, range: range).compactMap {
+            $0.numberOfRanges > 1 ? Range($0.range(at: 1), in: text)?.lowerBound : nil
+        }
+        guard starts.count >= 2 else { return nil }
+        var chunks: [String] = []
+        let prefix = String(text[..<starts[0]])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !prefix.isEmpty { chunks.append(prefix) }
+        for (index, start) in starts.enumerated() {
+            let end = index + 1 < starts.count ? starts[index + 1] : text.endIndex
+            let chunk = String(text[start..<end])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !chunk.isEmpty { chunks.append(chunk) }
+        }
+        // 无码的「您的…」段是下一条的开头，并入下一段；
+        // 末尾无码段并回上一段。
+        var result: [String] = []
+        var pending = ""
+        for chunk in chunks {
+            if extractCodes(from: chunk).isEmpty {
+                pending += chunk
+            } else {
+                result.append(pending + chunk)
+                pending = ""
             }
+        }
+        if !pending.isEmpty {
+            if result.isEmpty {
+                result.append(pending)
+            } else {
+                result[result.count - 1] += pending
+            }
+        }
+        let coded = result.filter { !extractCodes(from: $0).isEmpty }
+        return coded.count >= 2 ? result : nil
+    }
+
+    /// 按句号/逗号/换行分句后分组：当前组已有码时，下一句含码或
+    /// 是新短信开头就断段；无码续句（营业时间/请凭码取件）并入当前组，
+    /// 无码开头句（驿站/快递信息）与随后的取件码句同组。
+    private static func clauseSegments(of text: String) -> [String] {
+        let delimiters = CharacterSet(charactersIn: "。！？!?；;，,\n")
+        var units: [String] = []
+        var current = ""
+        for character in text {
+            current.append(character)
+            if character.unicodeScalars.contains(where: { delimiters.contains($0) }) {
+                units.append(current)
+                current = ""
+            }
+        }
+        if !current.isEmpty { units.append(current) }
+
+        var groups: [String] = []
+        var group = ""
+        for unit in units {
+            let groupHasCode = !extractCodes(from: group).isEmpty
+            let unitHasCode = !extractCodes(from: unit).isEmpty
+            if groupHasCode && (unitHasCode || isMessageStart(unit)) {
+                groups.append(group)
+                group = unit
+            } else {
+                group += unit
+            }
+        }
+        if !group.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            groups.append(group)
+        }
+        return groups.map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines)
+        }.filter { !$0.isEmpty }
+    }
+
+    /// 一句是否是新短信的开头（无码时也要断段，避免驿站/快递串到上一条）。
+    private static func isMessageStart(_ unit: String) -> Bool {
+        let trimmed = unit.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("【") || trimmed.hasPrefix("您的")
+            || trimmed.hasPrefix("你好") || trimmed.hasPrefix("亲爱的") {
+            return true
+        }
+        let carrierStarts = carriers.map(\.keyword)
+            + ["拼多多", "淘宝", "天猫", "抖音", "菜鸟", "丰巢"]
+        for start in carrierStarts where trimmed.hasPrefix(start) {
+            let rest = String(trimmed.dropFirst(start.count))
+            if rest.hasPrefix("包裹") || rest.hasPrefix("快递")
+                || rest.hasPrefix("速运") || rest.hasPrefix("物流")
+                || rest.hasPrefix("驿站") {
+                return true
+            }
+        }
+        return trimmed.hasPrefix("包裹已") || trimmed.hasPrefix("快递已")
+    }
+
+    /// 按每个取件码标签位置切段（无句号/逗号分隔时的兜底）：
+    /// 每段从上一个码之后、离本码标签最近的分隔符之后开始，
+    /// 段内自带的快递/平台词（如「韵达包裹取件码B」）留在本段。
+    private static func labelSegments(of text: String) -> [String]? {
+        let occurrences = codeOccurrences(in: text)
+        guard occurrences.count >= 2 else { return nil }
+        let labels = ["取件密码", "提货密码", "开柜密码", "取货密码",
+                      "取货编号", "取件编号", "提货编号",
+                      "取件码", "提货码", "出库码", "自提码", "开柜码",
+                      "取货码", "柜码", "取件号", "提货号"]
+        var starts: [String.Index] = [text.startIndex]
+        for index in 1..<occurrences.count {
+            let codeStart = occurrences[index].range.lowerBound
+            // 标签起点：码前紧挨着的取件码类标签
+            var anchor = codeStart
+            let searchStart = text.index(codeStart, offsetBy: -12,
+                                         limitedBy: text.startIndex)
+                ?? text.startIndex
+            let before = String(text[searchStart..<codeStart])
+            for label in labels {
+                if let labelRange = before.range(of: label, options: .backwards) {
+                    anchor = text.index(searchStart,
+                                        offsetBy: before.distance(
+                                            from: before.startIndex,
+                                            to: labelRange.lowerBound))
+                    break
+                }
+            }
+            // 段首：上一个码结束之后、锚点之前最后一个分隔符之后；
+            // 没有分隔符就从上一个码结束处开始。
+            var start = occurrences[index - 1].range.upperBound
+            var cursor = start
+            let separators = CharacterSet(charactersIn: "。！？!?；;，, \n")
+            while cursor < anchor {
+                let next = text.index(after: cursor)
+                if text[cursor].unicodeScalars.contains(
+                    where: { separators.contains($0) }) {
+                    start = next
+                }
+                cursor = next
+            }
+            if start <= starts[starts.count - 1] {
+                start = occurrences[index - 1].range.upperBound
+            }
+            starts.append(start)
         }
         var result: [String] = []
-        var current = ""
-        func flush() {
-            let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { result.append(trimmed) }
-            current = ""
+        for (index, start) in starts.enumerated() {
+            let end = index + 1 < starts.count ? starts[index + 1] : text.endIndex
+            let segment = String(text[start..<end])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !segment.isEmpty { result.append(segment) }
         }
-        for line in text.components(separatedBy: .newlines) {
-            if line.trimmingCharacters(in: .whitespaces).hasPrefix("【") {
-                flush()
-                current = line
-            } else {
-                current += " " + line
+        let coded = result.filter { !extractCodes(from: $0).isEmpty }
+        return coded.count >= 2 ? result : nil
+    }
+
+    /// 文本中每个取件码的出现位置（同码只取首次，按位置排序）。
+    private static func codeOccurrences(
+        in text: String
+    ) -> [(code: String, range: Range<String.Index>)] {
+        var found: [(code: String, range: Range<String.Index>)] = []
+        func add(_ raw: String, range: Range<String.Index>) {
+            let code = raw.trimmingCharacters(
+                in: CharacterSet(charactersIn: "- ")).uppercased()
+            guard isValidCode(code),
+                  !found.contains(where: { $0.code == code }) else { return }
+            found.append((code, range))
+        }
+        for pattern in explicitCodePatterns {
+            for match in allMatchRanges(pattern: pattern, in: text) {
+                add(match.text, range: match.range)
             }
         }
-        flush()
-        return result.isEmpty ? [text] : result
+        if contextKeywords.contains(where: { text.contains($0) }) {
+            for pattern in bareCodePatterns {
+                for match in allMatchRanges(pattern: pattern, in: text) {
+                    add(match.text, range: match.range)
+                }
+            }
+        }
+        return found.sorted {
+            $0.range.lowerBound < $1.range.lowerBound
+        }
     }
 
     /// 判断一段文本里是否含有疑似取件码（剪贴板检测用）
@@ -177,48 +373,28 @@ enum PickupCodeParser {
 
     // MARK: - 取件码提取
 
+    /// 显式标注格式（无需上下文）
+    private static let explicitCodePatterns: [String] = [
+        // 取件码8-2-3456 / 取件码为123456 / 提货码：88231 / 开柜码654321 / 自提码A12345
+        "(?:取件码|提货码|出库码|自提码|开柜码|取货码|柜码|取件号|提货号|取件密码|提货密码|开柜密码|取货密码|取货编号|取件编号|提货编号)(?:为|是)?[：:\\s]*([0-9A-Za-z][0-9A-Za-z\\-]{2,15})",
+        // 凭5-2-7788取件 / 凭取件码123456取件
+        "凭(?:取件码|取件密码|密码|码)?\\s*([0-9A-Za-z][0-9A-Za-z\\-]{3,15})\\s*(?:取件|提货|开柜|到|至|前往)",
+        // 凭码/输入/扫码 123456 取件
+        "(?:凭码|输入|扫码)\\s*([0-9][0-9\\-]{3,11})\\s*(?:取件|开柜|提货)"
+    ]
+
+    /// 裸格式：必须有取件上下文
+    private static let bareCodePatterns: [String] = [
+        // 货架号式 8-2-3456
+        "(?<![0-9A-Za-z\\-])([0-9]{1,3}-[0-9]{1,3}-[0-9]{3,6})(?![0-9\\-])",
+        // 字母货架式 A-1-2345
+        "(?<![0-9A-Za-z\\-])([A-Za-z]-[0-9]{1,3}-[0-9]{3,6})(?![0-9\\-])",
+        // 「123456」引号包裹
+        "[「『\"]([0-9][0-9\\-]{3,11})[」』\"]"
+    ]
+
     private static func extractCodes(from text: String) -> [String] {
-        var found: [String] = []
-        func add(_ raw: String) {
-            let code = raw.trimmingCharacters(in: CharacterSet(charactersIn: "- "))
-                .uppercased()
-            if isValidCode(code) && !found.contains(code) {
-                found.append(code)
-            }
-        }
-
-        // 显式标注格式（无需上下文）
-        let explicitPatterns: [String] = [
-            // 取件码8-2-3456 / 取件码为123456 / 提货码：88231 / 开柜码654321 / 自提码A12345
-            "(?:取件码|提货码|出库码|自提码|开柜码|取货码|柜码|取件号|提货号|取件密码|提货密码|开柜密码|取货密码|取货编号|取件编号|提货编号)(?:为|是)?[：:\\s]*([0-9A-Za-z][0-9A-Za-z\\-]{2,15})",
-            // 凭5-2-7788取件 / 凭取件码123456取件
-            "凭(?:取件码|取件密码|密码|码)?\\s*([0-9A-Za-z][0-9A-Za-z\\-]{3,15})\\s*(?:取件|提货|开柜|到|至|前往)",
-            // 凭码/输入/扫码 123456 取件
-            "(?:凭码|输入|扫码)\\s*([0-9][0-9\\-]{3,11})\\s*(?:取件|开柜|提货)"
-        ]
-        for pattern in explicitPatterns {
-            for match in allMatches(pattern: pattern, in: text) {
-                add(match)
-            }
-        }
-
-        // 裸格式：必须有取件上下文
-        if contextKeywords.contains(where: { text.contains($0) }) {
-            let barePatterns: [String] = [
-                // 货架号式 8-2-3456
-                "(?<![0-9A-Za-z\\-])([0-9]{1,3}-[0-9]{1,3}-[0-9]{3,6})(?![0-9\\-])",
-                // 字母货架式 A-1-2345
-                "(?<![0-9A-Za-z\\-])([A-Za-z]-[0-9]{1,3}-[0-9]{3,6})(?![0-9\\-])",
-                // 「123456」引号包裹
-                "[「『\"]([0-9][0-9\\-]{3,11})[」』\"]"
-            ]
-            for pattern in barePatterns {
-                for match in allMatches(pattern: pattern, in: text) {
-                    add(match)
-                }
-            }
-        }
-        return found
+        codeOccurrences(in: text).map(\.code)
     }
 
     private static func isValidCode(_ code: String) -> Bool {
@@ -246,11 +422,37 @@ enum PickupCodeParser {
 
     // MARK: - 快递公司 / 平台 / 备注
 
+    /// 快递公司只看本段：优先「X包裹/X快递」式表述，其次段内最早
+    /// 出现的快递公司词；菜鸟/丰巢是驿站品牌，最后才兜底。
+    /// （旧版按固定词表顺序扫整段，整块多条时全串成同一家。）
     private static func extractCarrier(from text: String) -> String {
-        for entry in carriers where text.contains(entry.keyword) {
-            return entry.name
+        func earliest(_ candidates: [(keyword: String, name: String)],
+                      suffixes: [String]) -> String? {
+            var best: (location: Int, length: Int, name: String)?
+            for entry in candidates {
+                for suffix in suffixes {
+                    let phrase = entry.keyword + suffix
+                    guard let range = text.range(of: phrase) else { continue }
+                    let location = text.distance(from: text.startIndex,
+                                                 to: range.lowerBound)
+                    if best == nil || location < best!.location
+                        || (location == best!.location
+                            && phrase.count > best!.length) {
+                        best = (location, phrase.count, entry.name)
+                    }
+                }
+            }
+            return best?.name
         }
-        return ""
+        if let explicit = earliest(carriers,
+                                   suffixes: ["包裹", "快递", "速运", "物流"]) {
+            return explicit
+        }
+        let nonBrand = carriers.filter { $0.name != "菜鸟" && $0.name != "丰巢" }
+        if let carrier = earliest(nonBrand, suffixes: [""]) {
+            return carrier
+        }
+        return earliest(carriers, suffixes: [""]) ?? ""
     }
 
     /// 平台识别：【抬头】优先（发件方最可信），正文关键词次之，
@@ -268,14 +470,28 @@ enum PickupCodeParser {
         return .sms
     }
 
+    /// 平台词只看本段，取段内最早出现的（「抖音电商包裹…京东驿站」
+    /// 归抖音、「京东包裹…菜鸟驿站」归京东），不按固定顺序抢。
     private static func platformKeyword(in text: String) -> PickupPlatform? {
-        if text.contains("拼多多") || text.contains("多多驿站")
-            || text.contains("多多买菜") { return .pinduoduo }
-        if text.contains("淘宝") || text.contains("天猫")
-            || text.contains("菜鸟") { return .taobao }
-        if text.contains("京东") { return .jd }
-        if text.contains("抖音") { return .douyin }
-        return nil
+        let options: [(keyword: String, platform: PickupPlatform)] = [
+            ("拼多多", .pinduoduo), ("多多驿站", .pinduoduo),
+            ("多多买菜", .pinduoduo),
+            ("淘宝", .taobao), ("天猫", .taobao), ("菜鸟", .taobao),
+            ("京东", .jd),
+            ("抖音", .douyin)
+        ]
+        var best: (location: Int, length: Int, platform: PickupPlatform)?
+        for option in options {
+            guard let range = text.range(of: option.keyword) else { continue }
+            let location = text.distance(from: text.startIndex,
+                                         to: range.lowerBound)
+            if best == nil || location < best!.location
+                || (location == best!.location
+                    && option.keyword.count > best!.length) {
+                best = (location, option.keyword.count, option.platform)
+            }
+        }
+        return best?.platform
     }
 
     private static func extractNote(from text: String) -> String {
@@ -350,14 +566,20 @@ enum PickupCodeParser {
 
     // MARK: - 工具
 
-    private static func allMatches(pattern: String, in text: String) -> [String] {
+    private static func allMatchRanges(
+        pattern: String, in text: String
+    ) -> [(text: String, range: Range<String.Index>)] {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         let range = NSRange(text.startIndex..., in: text)
         return regex.matches(in: text, range: range).compactMap { match in
             guard match.numberOfRanges > 1,
                   let r = Range(match.range(at: 1), in: text) else { return nil }
-            return String(text[r])
+            return (String(text[r]), r)
         }
+    }
+
+    private static func allMatches(pattern: String, in text: String) -> [String] {
+        allMatchRanges(pattern: pattern, in: text).map(\.text)
     }
 
     private static func firstMatch(pattern: String, in text: String) -> String? {

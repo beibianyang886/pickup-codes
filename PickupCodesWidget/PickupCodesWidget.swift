@@ -1,6 +1,30 @@
 import ActivityKit
 import SwiftUI
+import UIKit
 import WidgetKit
+
+/// 深浅自适应色：小组件/锁屏背景与文字必须成对适配，
+/// 否则深色模式会出现白底白字（文字 primary 在深色下为白色）。
+extension Color {
+    init(light: (Double, Double, Double), dark: (Double, Double, Double)) {
+        self.init(uiColor: UIColor { trait in
+            let c = trait.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
+        })
+    }
+
+    /// 强调色：浅色深蓝灰、深色提亮
+    static var widgetAccent: Color {
+        Color(light: (0.25, 0.36, 0.52), dark: (0.62, 0.72, 0.86))
+    }
+    /// 小组件背景渐变：浅色浅蓝灰、深色深蓝灰
+    static var widgetBackgroundTop: Color {
+        Color(light: (0.96, 0.97, 0.99), dark: (0.10, 0.12, 0.16))
+    }
+    static var widgetBackgroundBottom: Color {
+        Color(light: (0.90, 0.93, 0.97), dark: (0.16, 0.19, 0.25))
+    }
+}
 
 /// 取件通桌面小组件 + 灵动岛 Live Activity。
 /// 数据读 App Group 快照（主 App 数据变化时写入并 reload）。
@@ -59,7 +83,7 @@ struct PickupWidgetView: View {
     let entry: PickupEntry
 
     private var snapshot: WidgetSnapshot { entry.snapshot }
-    private var accent: Color { Color(red: 0.25, green: 0.36, blue: 0.52) }
+    private var accent: Color { .widgetAccent }
 
     var body: some View {
         Group {
@@ -78,9 +102,10 @@ struct PickupWidgetView: View {
         VStack(spacing: 6) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.title)
-                .foregroundStyle(Color(red: 0.35, green: 0.55, blue: 0.43))
+                .foregroundStyle(Color(light: (0.35, 0.55, 0.43), dark: (0.45, 0.72, 0.55)))
             Text("没有待取件")
                 .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
             Text("取件通")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
@@ -100,6 +125,7 @@ struct PickupWidgetView: View {
             if let first = snapshot.items.first {
                 Text(first.code)
                     .font(.system(.title2, design: .monospaced).bold())
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Text(first.station.isEmpty ? first.platform : first.station)
@@ -118,6 +144,7 @@ struct PickupWidgetView: View {
                     .foregroundStyle(accent)
                 Text("待取件 \(snapshot.pendingCount) 个")
                     .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
                 Spacer()
                 Text("取件通")
                     .font(.caption2)
@@ -127,6 +154,7 @@ struct PickupWidgetView: View {
                 HStack(spacing: 8) {
                     Text(item.code)
                         .font(.system(.body, design: .monospaced).bold())
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
                     Spacer()
                     Text(item.station.isEmpty ? item.platform : item.station)
@@ -157,11 +185,13 @@ struct PickupLiveActivityWidget: Widget {
                       ? "exclamationmark.circle.fill" : "shippingbox.fill")
                     .font(.title2)
                     .foregroundStyle(context.state.hasOverdue
-                                     ? Color(red: 0.72, green: 0.42, blue: 0.24)
-                                     : Color(red: 0.25, green: 0.36, blue: 0.52))
+                                     ? Color(light: (0.72, 0.42, 0.24),
+                                             dark: (0.85, 0.55, 0.35))
+                                     : Color.widgetAccent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("待取 \(context.state.pendingCount) 个 · \(context.state.nearestCode)")
                         .font(.headline)
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
                     HStack(spacing: 4) {
                         if !context.state.nearestStation.isEmpty {
@@ -178,9 +208,8 @@ struct PickupLiveActivityWidget: Widget {
                 Spacer()
             }
             .padding()
-            .activityBackgroundTint(Color(red: 0.94, green: 0.96, blue: 0.98))
-            .activitySystemActionForegroundColor(
-                Color(red: 0.25, green: 0.36, blue: 0.52))
+            .activityBackgroundTint(.widgetBackgroundTop)
+            .activitySystemActionForegroundColor(.widgetAccent)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -244,8 +273,7 @@ struct WidgetBackgroundCompatModifier: ViewModifier {
         if #available(iOS 17, *) {
             content.containerBackground(for: .widget) {
                 LinearGradient(
-                    colors: [Color(red: 0.96, green: 0.97, blue: 0.99),
-                             Color(red: 0.90, green: 0.93, blue: 0.97)],
+                    colors: [.widgetBackgroundTop, .widgetBackgroundBottom],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing)
             }
@@ -255,8 +283,7 @@ struct WidgetBackgroundCompatModifier: ViewModifier {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
                     LinearGradient(
-                        colors: [Color(red: 0.96, green: 0.97, blue: 0.99),
-                                 Color(red: 0.90, green: 0.93, blue: 0.97)],
+                        colors: [.widgetBackgroundTop, .widgetBackgroundBottom],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing))
         }

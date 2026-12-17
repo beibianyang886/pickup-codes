@@ -17,12 +17,10 @@ import UIKit
 /// 全 App 统一的中性配色：浅灰蓝 / 深灰为主，低饱和蓝灰只做小面积强调。
 /// 平台品牌色不再铺满卡片，避免与背景互相抢色。
 enum AppPalette {
-    /// 主操作与选中态：低饱和蓝灰（深色模式自动提亮以保证对比度）
-    static let accent = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.62, green: 0.72, blue: 0.86, alpha: 1)
-            : UIColor(red: 0.25, green: 0.36, blue: 0.52, alpha: 1)
-    })
+    /// 主操作与选中态：默认低饱和蓝灰，用户可在「软件主题」页
+    /// 自定义（ThemeStore 持久化，深色模式自动提亮保证对比度）。
+    /// 计算属性实时读取，根视图观察 ThemeStore 触发全 App 刷新。
+    static var accent: Color { ThemeStore.shared.accentColor }
 
     /// App 背景顶部同色：固定栏实底用，与背景无缝融合
     static let backgroundTop = Color(uiColor: UIColor { traits in

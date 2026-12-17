@@ -56,11 +56,55 @@ enum PickupCodeParser {
         parseAll(text).first
     }
 
-    /// 解析短信中的全部取件码（一条短信多个包裹时），按出现优先级去重
+    /// 解析短信中的全部取件码，按出现优先级去重。
+    /// 多条短信拼在一起（整块复制）时必须逐条分段解析：驿站/快递/平台
+    /// 各算各的，不能拿整段算出的一组信息套到所有码上（曾导致 6 条
+    /// 测试短信全被识别成同一平台、驿站名串行）。
     static func parseAll(_ text: String) -> [ParsedPickup] {
         // 全角字母数字转半角，兼容「取件码：８-２-３４５６」类短信
         let halfWidth = text.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? text
-        let cleaned = halfWidth.replacingOccurrences(of: "\n", with: " ")
+        let whole = halfWidth.replacingOccurrences(of: "\n", with: " ")
+        let allCodes = extractCodes(from: whole)
+        guard !allCodes.isEmpty else { return [] }
+
+        // 只有一个码：整段就是一条短信（可能换行），按整段解析，
+        // 驿站/平台信息不会因分段丢失。
+        if allCodes.count == 1 {
+            return parseSegment(whole)
+        }
+
+        // 多个码：按【抬头】和换行切段，逐段独立解析。
+        var results: [ParsedPickup] = []
+        var seen = Set<String>()
+        for segment in segments(of: halfWidth) {
+            for parsed in parseSegment(segment) {
+                let key = parsed.code + "|" + parsed.station
+                if seen.insert(key).inserted {
+                    results.append(parsed)
+                }
+            }
+        }
+        // 分段没切出全部码（如一条短信多个码、码与驿站不在同一行）时，
+        // 缺失的码用整段信息兜底补上，不丢码。
+        let foundCodes = Set(results.map(\.code))
+        let missing = allCodes.filter { !foundCodes.contains($0) }
+        if !missing.isEmpty {
+            let station = extractStation(from: whole)
+            let carrier = extractCarrier(from: whole)
+            let platform = detectPlatform(from: whole)
+            let note = extractNote(from: whole)
+            for code in missing {
+                results.append(ParsedPickup(code: code, station: station,
+                                            carrier: carrier, platform: platform,
+                                            note: note))
+            }
+        }
+        return results.isEmpty ? parseSegment(whole) : results
+    }
+
+    /// 单段文本解析：段内所有码共用本段的驿站/快递/平台/备注。
+    private static func parseSegment(_ segment: String) -> [ParsedPickup] {
+        let cleaned = segment.replacingOccurrences(of: "\n", with: " ")
         let codes = extractCodes(from: cleaned)
         guard !codes.isEmpty else { return [] }
         let station = extractStation(from: cleaned)
@@ -71,6 +115,48 @@ enum PickupCodeParser {
             ParsedPickup(code: $0, station: station, carrier: carrier,
                          platform: platform, note: note)
         }
+    }
+
+    /// 把多条拼在一起的文本切段：每个【抬头】开启新段（同行拼多条也切）；
+    /// 抬头不足两个时按行切，【开头的行断段、无抬头的行并入当前段
+    /// （同一条短信的续行）。
+    private static func segments(of text: String) -> [String] {
+        if let regex = try? NSRegularExpression(pattern: "【[^】]{1,30}】") {
+            let range = NSRange(text.startIndex..., in: text)
+            let headers = regex.matches(in: text, range: range)
+                .compactMap { Range($0.range, in: text) }
+            if headers.count >= 2 {
+                var result: [String] = []
+                let prefix = String(text[..<headers[0].lowerBound])
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !prefix.isEmpty { result.append(prefix) }
+                for (index, header) in headers.enumerated() {
+                    let end = index + 1 < headers.count
+                        ? headers[index + 1].lowerBound : text.endIndex
+                    let segment = String(text[header.lowerBound..<end])
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !segment.isEmpty { result.append(segment) }
+                }
+                return result
+            }
+        }
+        var result: [String] = []
+        var current = ""
+        func flush() {
+            let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { result.append(trimmed) }
+            current = ""
+        }
+        for line in text.components(separatedBy: .newlines) {
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("【") {
+                flush()
+                current = line
+            } else {
+                current += " " + line
+            }
+        }
+        flush()
+        return result.isEmpty ? [text] : result
     }
 
     /// 判断一段文本里是否含有疑似取件码（剪贴板检测用）
@@ -156,14 +242,29 @@ enum PickupCodeParser {
         return ""
     }
 
+    /// 平台识别：【抬头】优先（发件方最可信），正文关键词次之，
+    /// 都没有归「短信」，绝不默认京东。丰巢/妈妈/兔喜等驿站品牌
+    /// 本身不对应购物平台，抬头命中它们时继续看正文（如妈妈驿站
+    /// 正文的「抖音电商」→ 抖音），正文也没有就归短信。
     private static func detectPlatform(from text: String) -> PickupPlatform {
+        if let header = firstMatch(pattern: "【([^】]{1,30})】", in: text),
+           let platform = platformKeyword(in: header) {
+            return platform
+        }
+        if let platform = platformKeyword(in: text) {
+            return platform
+        }
+        return .sms
+    }
+
+    private static func platformKeyword(in text: String) -> PickupPlatform? {
         if text.contains("拼多多") || text.contains("多多驿站")
             || text.contains("多多买菜") { return .pinduoduo }
         if text.contains("淘宝") || text.contains("天猫")
             || text.contains("菜鸟") { return .taobao }
         if text.contains("京东") { return .jd }
         if text.contains("抖音") { return .douyin }
-        return .sms
+        return nil
     }
 
     private static func extractNote(from text: String) -> String {
@@ -176,10 +277,29 @@ enum PickupCodeParser {
     // MARK: - 驿站名
 
     private static func extractStation(from text: String) -> String {
+        // 【抬头】就是驿站品牌时直接用抬头，最准：
+        // 【菜鸟驿站】【多多驿站】【妈妈驿站】【兔喜生活】【京东驿站】原样，
+        // 【丰巢】+ 正文快递柜 -> 丰巢快递柜。
+        // 【顺丰速运】这类快递公司抬头不含驿站词，不会误认。
+        if let header = firstMatch(pattern: "【([^】]{2,30})】", in: text) {
+            let brands = ["菜鸟驿站", "多多驿站", "妈妈驿站", "兔喜生活",
+                          "兔喜驿站", "京东驿站", "小兵驿站", "快宝驿站",
+                          "熊猫快收", "邻里驿站", "溪鸟驿站", "驿收发", "蓝店"]
+            if brands.contains(where: { header.contains($0) }) {
+                return header
+            }
+            if header.contains("丰巢") {
+                return text.contains("快递柜") ? "丰巢快递柜" : "丰巢"
+            }
+            if header.contains("驿站") || header.contains("快递柜")
+                || header.contains("代收") || header.contains("自提") {
+                return header
+            }
+        }
         let keywords = stationKeywords.joined(separator: "|")
         let patterns: [String] = [
-            // 已到达阳光小区菜鸟驿站 / 已放入丰巢快递柜 / 投递至蓝店 / 多多驿站（幸福路店）
-            "(?:已到达|到达|已到|已放入|放入|存放于|存放在|投递至|送至|送达|请到|前往|至|在)([^，。,；;：:【】]{0,24}?(?:\(keywords))(?:[（(][^）)]{1,16}[）)])?)",
+            // 已到达阳光小区菜鸟驿站 / 已放入丰巢快递柜 / 已存入快递柜 / 投递至蓝店
+            "(?:已到达|到达|已到|已放入|放入|已存入|存入|存放于|存放在|投递至|送至|送达|请到|前往|至|在)([^，。,；;：:【】]{0,24}?(?:\(keywords))(?:[（(][^）)]{1,16}[）)])?)",
             // 【妈妈驿站XX店】发件人括号
             "【([^】]{2,26}?(?:驿站|快递柜|丰巢|代收|自提|蓝店|兔喜)[^】]{0,12})】",
             // 通用：XX菜鸟驿站
@@ -201,7 +321,12 @@ enum PickupCodeParser {
                     changed = true
                 }
             }
-            if station.count >= 2 && station.count <= 32 {
+            // 整句不是驿站名（如「顺丰包裹已存入快递柜」）：含句式词的
+            // 候选直接弃掉，落到下面的网点类型兜底。
+            let sentenceMarkers = ["包裹", "您的", "已存入", "已放入",
+                                   "已到达", "请凭", "取件码", "取件密码"]
+            if station.count >= 2 && station.count <= 32
+                && !sentenceMarkers.contains(where: { station.contains($0) }) {
                 return station
             }
         }

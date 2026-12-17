@@ -56,8 +56,8 @@ struct PlatformJumpView: View {
                 .scrollEdgeFade()
             }
             .navigationTitle("平台取件")
-            .sensoryFeedback(.impact(weight: .light), trigger: jumpFeedback)
-            .onChange(of: isActive) { _, active in
+            .sensoryFeedbackCompat(.impactLight, trigger: jumpFeedback)
+            .onChangeCompat(of: isActive) { active in
                 // 每次点开本 Tab 都重播：换代次让网格重建，
                 // 图标从隐藏态重新错峰入场，无闪烁无残留状态。
                 if active {

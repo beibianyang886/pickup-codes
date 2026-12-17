@@ -45,6 +45,8 @@ struct WidgetSnapshot: Codable {
 
 
 /// 灵动岛 / 锁屏 Live Activity 属性，主 App 与 Widget extension 共用。
+/// Live Activity 需 iOS 16.1+；iOS 16.0 只用桌面小组件 + 超时推送。
+@available(iOS 16.1, *)
 struct PickupActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         /// 待取数量

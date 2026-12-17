@@ -48,7 +48,7 @@ enum ReminderService {
     /// 有待取件时启动 / 更新 Live Activity（灵动岛 + 锁屏，iOS 16.1+），
     /// 全部取完自动结束。开关关闭时同样结束；iOS 16.0 直接跳过。
     private static func syncLiveActivity(codes: [PickupCode]) {
-        guard #available(iOS 16.1, *) else { return }
+        guard #available(iOS 16.2, *) else { return }
         let pending = codes.filter { !$0.isPickedUp }
             .sorted { $0.createdAt > $1.createdAt }
         guard isEnabled, let nearest = pending.first,

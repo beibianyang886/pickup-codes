@@ -12,6 +12,7 @@
 - **自动识别（剪贴板）**：复制取件短信后打开 App，自动识别并弹出卡片（显示取件码/驿站/平台），点「导入」即入库；剪贴板内容没变不重复读、已导入/已忽略的短信按指纹去重不重复弹，尽量减少系统粘贴弹窗。
 - **自动识别（快捷指令）**：「自动识别」Tab 有引导页。iOS 禁止 App 直接读短信收件箱，靠快捷指令自动化（信息包含「取件码」触发 → URL 编码 → 打开 `pickupcodes://import?text=...`）把短信送进 App 自动解析入库；也可分享短信到快捷指令导入。未做分享扩展：需 App Group + 第二个 target，免费 Apple ID / AltStore 重签易失效，URL scheme 更稳。
 - **平台跳转**：拼多多 / 菜鸟 / 淘宝 / 京东 / 抖音以各平台 App 图标平铺（类似主屏幕图标排布，不用液态玻璃大卡片），点图标一键跳取件码页，没装 App 时打开网页版。
+- **关于页**：独立「关于」Tab（info.circle），大圆角分组卡样式：取件通图标/名称/副标题、GitHub 仓库跳转（https://github.com/beibianyang886/pickup-codes）、检查更新（build 号与 Release 的 `build-N` 对应，打包时由 workflow 注入 run number；仓库为 Private，未登录时 GitHub API 检测不到最新版，会提示登录后到 Releases 页查看）、支持的系统与当前 iOS 版本、说明卡，底部 Version / Developed by Chris。
 
 ## 液态玻璃与精致交互（iOS 26）
 

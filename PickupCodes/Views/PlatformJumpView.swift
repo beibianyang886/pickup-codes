@@ -48,6 +48,7 @@ struct PlatformJumpView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(.top, 4)
+
                     }
                     .padding()
                     .animation(.pickupSpring, value: lastJumpMessage)

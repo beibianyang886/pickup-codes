@@ -31,6 +31,11 @@ struct ContentView: View {
                     Label("自动识别", systemImage: "wand.and.stars")
                 }
                 .tag(2)
+            AboutView()
+                .tabItem {
+                    Label("关于", systemImage: "info.circle")
+                }
+                .tag(3)
         }
         .tint(AppPalette.accent)
         .animation(.pickupSpring, value: selection)

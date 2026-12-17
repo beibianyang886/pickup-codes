@@ -24,6 +24,7 @@ struct AboutView: View {
     @State private var hasUpdate = false
     /// 手动检查到的新版（弹窗展示更新内容，不受「只弹一次」限制）
     @State private var pendingUpdate: UpdateInfo?
+    @State private var showingOnboarding = false
 
     private var version: String { UpdateChecker.currentVersion }
     private var build: String { UpdateChecker.currentBuildString }
@@ -67,6 +68,9 @@ struct AboutView: View {
             .onDisappear { appeared = false }
             .sheet(item: $pendingUpdate) { info in
                 UpdatePromptView(info: info)
+            }
+            .fullScreenCover(isPresented: $showingOnboarding) {
+                OnboardingView { showingOnboarding = false }
             }
             .fileExporter(isPresented: $showingExporter,
                           document: BackupDocument(
@@ -253,6 +257,17 @@ struct AboutView: View {
                 Spacer()
             }
             .padding(.vertical, 14)
+
+            Divider()
+
+            Button {
+                showingOnboarding = true
+            } label: {
+                settingsRow(icon: "photo.on.rectangle.angled",
+                            title: "配置教程",
+                            value: "短信自动导入")
+            }
+            .buttonStyle(PressableScaleButtonStyle())
 
             Divider()
 

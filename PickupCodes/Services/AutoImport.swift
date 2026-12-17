@@ -1,6 +1,5 @@
 import CryptoKit
 import Foundation
-import SwiftData
 import UIKit
 
 /// 自动识别导入：剪贴板检测去重 + URL scheme 导入。
@@ -103,24 +102,23 @@ enum AutoImport {
     @discardableResult
     static func insert(_ parsedList: [ParsedPickup],
                        rawText: String,
-                       into context: ModelContext,
-                       existing: [PickupCode]) -> Int {
-        var inserted = 0
-        var known = Set(existing.filter { !$0.isPickedUp }
+                       into store: PickupStore) -> Int {
+        var known = Set(store.codes.filter { !$0.isPickedUp }
             .map { $0.code + "|" + $0.station })
+        var newItems: [PickupCode] = []
         for parsed in parsedList {
             let key = parsed.code + "|" + parsed.station
             guard !known.contains(key) else { continue }
             known.insert(key)
-            context.insert(PickupCode(code: parsed.code,
-                                      station: parsed.station,
-                                      carrier: parsed.carrier,
-                                      platform: parsed.platform,
-                                      note: parsed.note,
-                                      rawText: rawText))
-            inserted += 1
+            newItems.append(PickupCode(code: parsed.code,
+                                       station: parsed.station,
+                                       carrier: parsed.carrier,
+                                       platform: parsed.platform,
+                                       note: parsed.note,
+                                       rawText: rawText))
         }
-        return inserted
+        store.insert(contentsOf: newItems)
+        return newItems.count
     }
 
     // MARK: - URL scheme 导入

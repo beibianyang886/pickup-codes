@@ -28,6 +28,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             build
 
       - name: Package unsigned IPA
@@ -48,9 +49,23 @@ jobs:
       - name: Publish IPA to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           TAG="build-${{ github.run_number }}"
+          NOTES_FILE="$(mktemp)"
+          {
+            echo "取件通 $TAG"
+            echo ""
+            echo "更新内容："
+            if [ -n "$COMMIT_MSG" ]; then
+              echo "$COMMIT_MSG"
+            else
+              echo "常规更新（手动触发打包）。"
+            fi
+            echo ""
+            echo "未签名 IPA，安装前用 AltStore/SideStore 签名；免费签名 7 天到期需续签，数据保留。"
+          } > "$NOTES_FILE"
           gh release create "$TAG" PickupCodes-unsigned.ipa \
-            --title "Unsigned IPA $TAG" \
-            --notes "Unsigned IPA built by GitHub Actions. Sign with AltStore/SideStore before installing." \
+            --title "取件通 $TAG" \
+            --notes-file "$NOTES_FILE" \
             --target "${{ github.sha }}"

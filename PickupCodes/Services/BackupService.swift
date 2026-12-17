@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import UniformTypeIdentifiers
 import SwiftUI
 
@@ -59,8 +58,8 @@ enum BackupService {
 
     /// 导入合并：返回 (新增, 跳过)；解析失败返回 nil。
     static func importData(_ data: Data,
-                           into context: ModelContext,
-                           existing: [PickupCode]) -> (added: Int, skipped: Int)? {
+                           into store: PickupStore) -> (added: Int, skipped: Int)? {
+        let existing = store.codes
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let backup = try? decoder.decode(BackupFile.self, from: data)
@@ -72,6 +71,7 @@ enum BackupService {
         })
         var added = 0
         var skipped = 0
+        var newItems: [PickupCode] = []
         for item in backup.items {
             let key = "\(item.code)|\(item.station)"
                 + "|\(item.createdAt.timeIntervalSince1970)"
@@ -83,21 +83,20 @@ enum BackupService {
             knownUUIDs.insert(item.uuid)
             knownKeys.insert(key)
             let record = PickupCode(
+                uuid: UUID(uuidString: item.uuid) ?? UUID(),
                 code: item.code,
                 station: item.station,
                 carrier: item.carrier,
                 platform: PickupPlatform(rawValue: item.platform) ?? .other,
+                createdAt: item.createdAt,
+                isPickedUp: item.isPickedUp,
+                pickedUpAt: item.pickedUpAt,
                 note: item.note,
                 rawText: item.rawText)
-            if let uuid = UUID(uuidString: item.uuid) {
-                record.uuid = uuid
-            }
-            record.createdAt = item.createdAt
-            record.isPickedUp = item.isPickedUp
-            record.pickedUpAt = item.pickedUpAt
-            context.insert(record)
+            newItems.append(record)
             added += 1
         }
+        store.insert(contentsOf: newItems)
         return (added, skipped)
     }
 }

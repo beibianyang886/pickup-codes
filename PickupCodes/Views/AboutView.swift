@@ -25,6 +25,7 @@ struct AboutView: View {
     /// 手动检查到的新版（弹窗展示更新内容，不受「只弹一次」限制）
     @State private var pendingUpdate: UpdateInfo?
     @State private var showingOnboarding = false
+    @ObservedObject private var theme = ThemeStore.shared
 
     private var version: String { UpdateChecker.currentVersion }
     private var build: String { UpdateChecker.currentBuildString }
@@ -169,7 +170,7 @@ struct AboutView: View {
                         .frame(width: 28)
                     Text("检查更新")
                         .font(.body.weight(.medium))
-                        .foregroundStyle(Color.blue)
+                        .foregroundStyle(AppPalette.accent)
                     Spacer()
                     if checking {
                         ProgressView()
@@ -260,6 +261,17 @@ struct AboutView: View {
 
             Divider()
 
+            NavigationLink {
+                ThemeView()
+            } label: {
+                settingsRow(icon: "paintpalette",
+                            title: "软件主题",
+                            value: theme.isCustom ? "自定义" : "默认")
+            }
+            .buttonStyle(PressableScaleButtonStyle())
+
+            Divider()
+
             Button {
                 showingOnboarding = true
             } label: {
@@ -327,7 +339,7 @@ struct AboutView: View {
                 .frame(width: 28)
             Text(title)
                 .font(.body.weight(.medium))
-                .foregroundStyle(Color.blue)
+                .foregroundStyle(AppPalette.accent)
             Spacer()
             Text(value)
                 .font(.subheadline)
@@ -427,7 +439,7 @@ struct AboutView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Bug 反馈邮箱")
                             .font(.body.weight(.medium))
-                            .foregroundStyle(Color.blue)
+                            .foregroundStyle(AppPalette.accent)
                         Text("beibianyang886@gmail.com")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -467,7 +479,7 @@ struct AboutView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("QQ")
                             .font(.body.weight(.medium))
-                            .foregroundStyle(Color.blue)
+                            .foregroundStyle(AppPalette.accent)
                         Text("3620633604")
                             .font(.caption)
                             .foregroundStyle(.secondary)

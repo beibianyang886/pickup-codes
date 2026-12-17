@@ -105,7 +105,9 @@ private struct PlatformIconCell: View {
                     .scaledToFill()
                     .frame(width: 68, height: 68)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .shadow(color: .black.opacity(0.10), radius: 5, y: 2)
+                    // iOS 16 去图标阴影（离屏渲染）
+                    .shadow(color: .black.opacity(isLegacyIOS16 ? 0 : 0.10),
+                            radius: 5, y: 2)
                 Text(target.name)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.primary)
@@ -118,13 +120,18 @@ private struct PlatformIconCell: View {
         }
         .buttonStyle(PressableScaleButtonStyle())
         .opacity(appeared ? 1 : 0)
-        .scaleEffect(appeared || reduceMotion ? 1 : 0.78)
-        .offset(y: appeared || reduceMotion ? 0 : 22)
-        .blur(radius: appeared || reduceMotion ? 0 : 3)
+        // iOS 16 入场简化：只淡入，无缩放/上浮/模糊错峰
+        .scaleEffect(appeared || reduceMotion || isLegacyIOS16 ? 1 : 0.78)
+        .offset(y: appeared || reduceMotion || isLegacyIOS16 ? 0 : 22)
+        .blur(radius: appeared || reduceMotion || isLegacyIOS16 ? 0 : 3)
         .onAppear {
             guard !appeared else { return }
             if reduceMotion {
                 appeared = true
+            } else if isLegacyIOS16 {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    appeared = true
+                }
             } else {
                 withAnimation(.spring(response: 0.55, dampingFraction: 0.82)
                     .delay(Double(index) * 0.055)) {

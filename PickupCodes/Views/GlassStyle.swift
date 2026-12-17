@@ -129,45 +129,16 @@ extension View {
     }
 }
 
-/// 统一中性背景：浅色为近白到浅灰蓝，深色为深灰到近黑。
-/// 只保留一层极淡的蓝灰光晕给玻璃一点层次，不再用蓝 / 粉 / 橙多色渐变。
+/// 统一中性背景：全页与顶部固定栏共用同一实色
+/// （backgroundTop，深/浅自适应）。
+/// 旧版页面是渐变+光晕、固定栏是实底，空状态时固定栏
+/// 变矮，实底与下方渐变在交界处形成明显色差断层；
+/// 改全页同色实底后交界完全消失，深浅模式都无割裂，
+/// 顺带去掉大面积渐变/光晕的滚动渲染负担。
 struct AppBackground: View {
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        if isLegacyIOS16 {
-            // iOS 16：纯实色背景，去渐变与大模糊光晕
-            // （blur 110 的离屏渲染在滚动时持续吃 GPU）。
-            AppPalette.backgroundTop
-                .ignoresSafeArea()
-        } else {
-            gradientBackground
-        }
-    }
-
-    private var gradientBackground: some View {
-        ZStack {
-            LinearGradient(
-                colors: colorScheme == .dark
-                    ? [Color(red: 0.055, green: 0.060, blue: 0.075),
-                       Color(red: 0.095, green: 0.105, blue: 0.130)]
-                    : [Color(red: 0.975, green: 0.980, blue: 0.990),
-                       Color(red: 0.925, green: 0.945, blue: 0.970)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            // 光晕用径向渐变代替 blur(110) 大面积离屏模糊，
-            // 视觉接近但滚动时不持续吃 GPU
-            Circle()
-                .fill(RadialGradient(
-                    colors: [AppPalette.accent.opacity(
-                                colorScheme == .dark ? 0.10 : 0.055),
-                             AppPalette.accent.opacity(0)],
-                    center: .center, startRadius: 0, endRadius: 170))
-                .frame(width: 340, height: 340)
-                .offset(x: -150, y: -300)
-        }
-        .ignoresSafeArea()
+        AppPalette.backgroundTop
+            .ignoresSafeArea()
     }
 }
 

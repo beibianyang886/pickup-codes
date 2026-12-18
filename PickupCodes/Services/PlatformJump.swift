@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// 各平台取件码页跳转
 ///
@@ -82,22 +84,24 @@ enum PlatformJump {
         )
     ]
 
-    enum Destination { case app, web, failed }
+    enum Destination: Equatable { case app, fallback, web, failed }
 
     @MainActor
-    static func open(_ target: Target) async -> Destination {
-        for string in [target.appURL, target.fallbackAppURL].compactMap({ $0 }) {
-            if let url = URL(string: string),
-               UIApplication.shared.canOpenURL(url),
-               await UIApplication.shared.open(url, options: [:]) {
-                return .app
-            }
-        }
-        if let url = URL(string: target.webURL),
-           await UIApplication.shared.open(url, options: [:]) {
-            return .web
-        }
+    static func resolve(_ target: Target, attempt: (URL) async -> Bool) async -> Destination {
+        if let url = URL(string: target.appURL), await attempt(url) { return .app }
+        if let fallback = target.fallbackAppURL, let url = URL(string: fallback),
+           await attempt(url) { return .fallback }
+        if let url = URL(string: target.webURL), await attempt(url) { return .web }
         return .failed
+    }
+
+    #if canImport(UIKit)
+    @MainActor
+    static func open(_ target: Target) async -> Destination {
+        await resolve(target) { url in
+            guard url.scheme == "https" || UIApplication.shared.canOpenURL(url) else { return false }
+            return await UIApplication.shared.open(url, options: [:])
+        }
     }
 
     /// 对应 App 是否已安装（依赖 Info.plist 的 LSApplicationQueriesSchemes）
@@ -105,4 +109,5 @@ enum PlatformJump {
         guard let url = URL(string: target.appURL) else { return false }
         return UIApplication.shared.canOpenURL(url)
     }
+    #endif
 }

@@ -1,6 +1,10 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#endif
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// 自动识别导入：剪贴板检测去重 + URL scheme 导入。
 ///
@@ -59,6 +63,7 @@ enum AutoImport {
         UserDefaults.standard.set(list, forKey: key)
     }
 
+    #if canImport(UIKit)
     // MARK: - 剪贴板门控
 
     /// 剪贴板内容自上次检查后是否变过（没变就不读，避免重复粘贴弹窗）
@@ -96,10 +101,12 @@ enum AutoImport {
         }
     }
 
+    #endif
+
     // MARK: - 入库（去重）
 
     static func duplicateKey(code: String, station: String) -> String {
-        [code, station].map {
+        [code, PickupCode.normalizedStation(station)].map {
             $0.trimmingCharacters(in: .whitespacesAndNewlines)
                 .folding(options: [.widthInsensitive, .caseInsensitive], locale: nil)
         }.joined(separator: "\u{1F}")
@@ -111,9 +118,14 @@ enum AutoImport {
         let pending = Dictionary(grouping: existing.filter { !$0.isPickedUp }) {
             duplicateKey(code: $0.code, station: $0.station)
         }
+        var seen: [String: [ParsedPickup]] = [:]
         return items.filter { item in
             let key = duplicateKey(code: item.code, station: item.station)
-            return pending[key]?.allSatisfy { item.differentParcel(carrier: $0.carrier, note: $0.note) } ?? true
+            guard (pending[key] ?? []).allSatisfy({ item.differentParcel(carrier: $0.carrier, note: $0.note) }),
+                  (seen[key] ?? []).allSatisfy({ item.differentParcel(carrier: $0.carrier, note: $0.note) })
+            else { return false }
+            seen[key, default: []].append(item)
+            return true
         }
     }
 
@@ -163,32 +175,45 @@ enum AutoImport {
     /// 数据待恢复时不假装入库；等落盘完成（readyToSync）后再同步
     /// 小组件快照、灵动岛与超时提醒，最后才返回，避免进程被系统
     /// 挂起时丢同步。返回给快捷指令显示的结果文案。
+    #if canImport(UIKit)
     @MainActor
     static func importInBackground(text: String) async -> String {
+        await importInBackground(text: text, store: .shared) { codes in
+            await ReminderService.syncAndWait(codes: codes)
+        }
+    }
+    #endif
+
+    @MainActor
+    static func importInBackground(text: String, store: PickupStore,
+                                   sync: ([PickupCode]) async -> Void) async -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "未识别到取件码" }
         let parsed = await Task.detached(priority: .userInitiated) {
             PickupCodeParser.parseAll(text)
         }.value
         guard !parsed.isEmpty else { return "未识别到取件码" }
-        let store = PickupStore.shared
         guard !store.needsRecovery else {
             return "取件通数据待恢复，请解锁后打开取件通按提示恢复，再重新导入"
         }
-        let inserted = insert(parsed, rawText: text, into: store)
-        guard inserted > 0 else {
+        // 重放同一短信先确认之前的写入。失败时重写现有快照，避免重复插入或误报成功。
+        if !store.readyToSync, !(await store.waitForWrites()) {
+            store.retrySave()
+            guard await store.waitForWrites() else { return "取件码尚未保存，请检查存储空间后重试" }
+        }
+        let candidates = reviewCandidates(parsed, existing: store.codes)
+        let ambiguous = newCandidates(candidates, existing: store.codes).count < candidates.count
+        // 只在承运商或尾号明确不同时保留同码包裹，完全相同的短信仍去重。
+        let inserted = insert(candidates, rawText: text, into: store, keepDuplicates: ambiguous)
+        guard await store.waitForWrites() else {
+            return "识别到取件码，但保存失败，请解锁后打开取件通重试"
+        }
+        await sync(store.codes)
+        if inserted == 0 {
             markImported(fingerprint: fingerprint(of: text))
             return "识别到的取件码都已在列表中，未重复导入"
         }
-        // 等落盘回调把 persistedRevision 追平（最长约 5 秒）
-        for _ in 0..<50 where !store.readyToSync {
-            try? await Task.sleep(nanoseconds: 100_000_000)
-        }
-        guard store.readyToSync else {
-            return "识别到取件码，但保存失败，请解锁后打开取件通重试"
-        }
-        await ReminderService.syncAndWait(codes: store.codes)
-        return "已导入 \(inserted) 个取件码"
+        return "已导入 \(inserted) 个取件码" + (ambiguous ? "，含同码包裹，请核对" : "")
     }
 
     // MARK: - URL scheme 导入

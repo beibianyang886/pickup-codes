@@ -104,6 +104,19 @@ struct PickupArchive {
     }
 }
 
+extension PickupCode {
+    var stationGroupKey: String {
+        let name = station.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { return "platform:" + (platform == .other ? "短信" : platformRaw) }
+        return "station:" + Self.normalizedStation(name)
+    }
+
+    static func normalizedStation(_ name: String) -> String {
+        name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .folding(options: [.widthInsensitive, .caseInsensitive], locale: nil)
+    }
+}
+
 enum StatusFilter: String, CaseIterable {
     case all = "全部"
     case pending = "待取"
@@ -130,24 +143,31 @@ struct PickupResults {
     }
 
     init(_ items: [PickupCode], query: String, status: StatusFilter, platform: PickupPlatform?) {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = query.split(whereSeparator: \.isWhitespace).map { token in
+            let word = String(token).folding(options: .widthInsensitive, locale: nil)
+            let compact = word.filter { !"-−‐‑–—".contains($0) }
+            let needsFolding = word.unicodeScalars.contains { $0.isASCII && $0.properties.isAlphabetic }
+            return (word, compact, needsFolding)
+        }
         var indexes: [String: Int] = [:]
         for item in items {
             if status == .pending && item.isPickedUp || status == .done && !item.isPickedUp { continue }
             if let platform, item.platform != platform { continue }
-            if !term.isEmpty {
+            if !words.isEmpty {
                 if Task.isCancelled { break }
-                // 空格拆词 AND 匹配；码字段去连字符后也可搜（「823456」找「8-2-3456」）。
-                let fields = [item.code, item.code.replacingOccurrences(of: "-", with: ""),
-                              item.station, item.carrier, item.platformRaw, item.note]
-                let words = term.split(separator: " ").map(String.init)
-                let matches = words.allSatisfy { word in
-                    let needle = word.replacingOccurrences(of: "-", with: "")
-                    return fields.contains {
-                        $0.range(of: word, options: [.caseInsensitive, .widthInsensitive]) != nil
-                            || $0.replacingOccurrences(of: "-", with: "")
-                                .range(of: needle, options: [.caseInsensitive, .widthInsensitive]) != nil
+                let matches = words.allSatisfy { word, compact, needsFolding in
+                    func contains(_ field: String) -> Bool {
+                        guard !field.isEmpty else { return false }
+                        if !needsFolding && !word.contains(where: { $0.isASCII }) {
+                            return field.contains(word)
+                        }
+                        return field.range(of: word, options: [.caseInsensitive, .widthInsensitive]) != nil
                     }
+                    if contains(item.code) || contains(item.station) || contains(item.carrier)
+                        || contains(item.platformRaw) || contains(item.note) { return true }
+                    guard !compact.isEmpty, compact.contains(where: \.isNumber) else { return false }
+                    return item.code.filter { !"-－−‐‑–—".contains($0) }
+                        .range(of: compact, options: [.caseInsensitive, .widthInsensitive]) != nil
                 }
                 guard matches else { continue }
             }
@@ -157,20 +177,8 @@ struct PickupResults {
             }
             pendingCount += 1
             var station = item.station.trimmingCharacters(in: .whitespacesAndNewlines)
-            // 组键带来源前缀：真驿站叫「拼多多/短信」不与无驿站平台组碰撞；
-            // 站名归一全半角括号与连续空白，展示名保留首条原文。
-            let key: String
-            if station.isEmpty {
-                station = item.platform == .other ? "短信" : item.platformRaw
-                key = "platform:" + station
-            } else {
-                let normalized = station
-                    .replacingOccurrences(of: "（", with: "(")
-                    .replacingOccurrences(of: "）", with: ")")
-                    .components(separatedBy: .whitespacesAndNewlines)
-                    .filter { !$0.isEmpty }.joined(separator: " ")
-                key = "station:" + normalized
-            }
+            let key = item.stationGroupKey
+            if station.isEmpty { station = item.platform == .other ? "短信" : item.platformRaw }
             if let index = indexes[key] {
                 groups[index].items.append(item)
             } else {
@@ -218,7 +226,8 @@ struct PickupReminder {
     let item: PickupCode
     let hours: Int
     let date: Date
-    var count = 1
+    var additionalIDs: [String] = []
+    var count: Int { 1 + additionalIDs.count }
     var mixedStations = false
     static let prefix = "pickup-timeout-"
     var id: String { Self.prefix + item.uuid.uuidString + "-\(hours)h" }
@@ -226,7 +235,7 @@ struct PickupReminder {
     /// iOS 有待处理通知数量限制，先安排最近到期的档位。
     static func plan(_ items: [PickupCode], now: Date, limit: Int,
                      minuteOfDay: Int? = nil, merge: Bool = true,
-                     calendar: Calendar = .current) -> [Self] {
+                     calendar: Calendar = .current, pendingGroups: [String: Date] = [:]) -> [Self] {
         guard limit > 0 else { return [] }
         var scheduled: [Self] = []
         for item in items where !item.isPickedUp {
@@ -237,7 +246,14 @@ struct PickupReminder {
                     date = calendar.nextDate(after: date.addingTimeInterval(-1), matching: clock,
                                              matchingPolicy: .nextTime) ?? date
                 }
-                if date > now && date > (item.snoozedUntil ?? .distantPast) {
+                guard date > (item.snoozedUntil ?? .distantPast) else { continue }
+                // 原始时刻已过但原合并通知仍待发时，保留这一件，避免重开应用漏件。
+                if date <= now {
+                    let id = Self(item: item, hours: hours, date: date).id
+                    guard let held = pendingGroups[id], held > now, held.timeIntervalSince(date) <= 1800 else { continue }
+                    date = held
+                }
+                if date > now {
                     scheduled.append(Self(item: item, hours: hours, date: date))
                 }
             }
@@ -257,9 +273,7 @@ struct PickupReminder {
             var positions: [String: Int] = [:]
             for reminder in input {
                 // 空站名按平台/「短信」合并，与列表分组口径一致。
-                let station = reminder.item.station.isEmpty
-                    ? (reminder.item.platform == .other ? "短信" : reminder.item.platformRaw)
-                    : reminder.item.station
+                let station = reminder.item.stationGroupKey
                 let key = "\(reminder.hours)|" + (acrossStations ? "*" : station)
                 guard reminder.hours != 0 else {
                     result.append(reminder)
@@ -267,8 +281,9 @@ struct PickupReminder {
                 }
                 if let index = positions[key],
                    result[index].date.timeIntervalSince(reminder.date) <= 900 {
-                    result[index].count += reminder.count
-                    result[index].mixedStations = result[index].mixedStations || station != result[index].item.station
+                    result[index].additionalIDs.append(reminder.id)
+                    result[index].additionalIDs.append(contentsOf: reminder.additionalIDs)
+                    result[index].mixedStations = result[index].mixedStations || reminder.mixedStations || station != result[index].item.stationGroupKey
                 } else {
                     positions[key] = result.count
                     result.append(reminder)

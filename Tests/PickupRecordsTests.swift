@@ -115,6 +115,18 @@ enum PickupRecordsTests {
         let emptyB = PickupCode(code: "4444", station: "", platform: .jd, createdAt: now - 25 * 3600 + 300)
         let mergedPlan = PickupReminder.plan([emptyA, emptyB], now: now, limit: 64, merge: true)
         check("空站名同平台合并提醒", mergedPlan.count == 1 && mergedPlan.first?.count == 2)
+        let early = PickupCode(code: "1010", station: "菜鸟（东门店）", createdAt: now - 86400 + 60)
+        let late = PickupCode(code: "2020", station: "菜鸟(东门店)", createdAt: now - 86400 + 360)
+        let pendingGroup = PickupReminder.plan([early, late], now: now, limit: 64)[0]
+        check("分组口径一致", pendingGroup.count == 2 && !pendingGroup.mixedStations)
+        let held = Dictionary(uniqueKeysWithValues: pendingGroup.additionalIDs.map { ($0, pendingGroup.date) })
+        let reopened = PickupReminder.plan([early, late], now: now + 120, limit: 64, pendingGroups: held)
+        check("合并窗口中途打开", reopened.map(\.count) == [2, 2])
+        let remaining = PickupReminder.plan([early], now: now + 120, limit: 64, pendingGroups: held)
+        check("取走较晚的包裹仍提醒另一件", remaining.first?.date == pendingGroup.date)
+        check("已送达不补发", PickupReminder.plan([early, late], now: now + 361, limit: 64, pendingGroups: held).count == 1)
+        check("不同来源同名不合并", PickupReminder.plan([namedStation, noStation], now: now, limit: 64).count == 4)
+        check("全角空格与换行搜索", PickupResults([shelf], query: "东门　中通\n８２３４５６", status: .all, platform: nil).count == 1)
         print("\(checks) 项列表、提醒、实时活动与备份检查通过")
     }
 }

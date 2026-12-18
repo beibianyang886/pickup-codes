@@ -85,7 +85,7 @@ final class ThemeStore: ObservableObject {
     private static func rgb(fromHex hex: String)
         -> (red: CGFloat, green: CGFloat, blue: CGFloat)? {
         var value: UInt64 = 0
-        guard hex.count == 6,
+        guard hex.count == 6, hex.allSatisfy(\.isHexDigit),
               Scanner(string: hex).scanHexInt64(&value) else { return nil }
         return (CGFloat((value >> 16) & 0xFF) / 255,
                 CGFloat((value >> 8) & 0xFF) / 255,

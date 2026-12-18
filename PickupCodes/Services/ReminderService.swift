@@ -180,18 +180,37 @@ enum ReminderService {
         let minute = defaults.object(forKey: clockKey) as? Int
         let merge = defaults.object(forKey: mergeKey) as? Bool ?? true
         let privateMode = defaults.bool(forKey: privacyKey)
+        var pendingGroups: [String: Date] = [:]
+        for request in existing.values {
+            guard let ids = request.content.userInfo["members"] as? [String],
+                  let trigger = request.trigger as? UNCalendarNotificationTrigger,
+                  let scheduled = trigger.nextTriggerDate() else { continue }
+            pendingGroups[request.identifier] = scheduled
+            for id in ids { pendingGroups[id] = scheduled }
+        }
         let plan = isEnabled ? PickupReminder.plan(codes, now: Date(), limit: available,
-                                                    minuteOfDay: minute, merge: merge) : []
+                                                    minuteOfDay: minute, merge: merge, pendingGroups: pendingGroups) : []
         let obsolete = Set(existing.keys).subtracting(plan.map(\.id))
         if !obsolete.isEmpty {
             center.removePendingNotificationRequests(withIdentifiers: Array(obsolete))
         }
         // 已取/已删/关提醒后，清掉通知中心里对应的旧通知（不留取件码）。
-        let planIDs = Set(plan.map(\.id))
         let delivered = await center.deliveredNotifications()
-        let staleDelivered = delivered.map(\.request.identifier).filter {
-            $0.hasPrefix(PickupReminder.prefix)
-                && (privateMode || !planIDs.contains($0))
+        guard !Task.isCancelled else { return }
+        // 已送达的档位本来就不会出现在未来计划中。按仍待取的 UUID 判定，避免打开 App 就清空。
+        let pending = Set(codes.lazy.filter { !$0.isPickedUp }.map(\.uuid))
+        let staleDelivered = delivered.compactMap { notification -> String? in
+            let request = notification.request
+            let id = request.identifier
+            guard id.hasPrefix(PickupReminder.prefix) else { return nil }
+            let privateNotice = request.content.userInfo["private"] as? Bool ?? false
+            let ids = [id] + (request.content.userInfo["members"] as? [String] ?? [])
+            let valid = ids.allSatisfy { member in
+                let raw = String(member.dropFirst(PickupReminder.prefix.count).prefix(36))
+                guard let uuid = UUID(uuidString: raw) else { return false }
+                return pending.contains(uuid)
+            }
+            return !isEnabled || !valid || (privateMode && !privateNotice) ? id : nil
         }
         if !staleDelivered.isEmpty {
             center.removeDeliveredNotifications(withIdentifiers: staleDelivered)
@@ -218,7 +237,10 @@ enum ReminderService {
                     .filter { !$0.isEmpty }.joined(separator: " · ")
             }
             content.sound = .default
+            content.userInfo = ["members": reminder.additionalIDs, "private": privateMode]
             if let previous = existing[reminder.id],
+               previous.content.userInfo["members"] as? [String] == reminder.additionalIDs,
+               previous.content.userInfo["private"] as? Bool == privateMode,
                previous.content.title == content.title, previous.content.body == content.body,
                let trigger = previous.trigger as? UNCalendarNotificationTrigger,
                let scheduled = trigger.nextTriggerDate(),

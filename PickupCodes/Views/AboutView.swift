@@ -24,6 +24,7 @@ struct AboutView: View {
     @State private var showingImporter = false
     @State private var backupMessage = ""
     @State private var qqCopied = false
+    @State private var emailCopied = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
     @State private var checking = false
@@ -439,9 +440,14 @@ struct AboutView: View {
     private func mergeBackup(_ backup: BackupService.BackupFile, keepConflicts: Bool) {
         let items = BackupService.newRecords(from: backup, existing: store.allRecords, keepConflicts: keepConflicts)
         guard !items.isEmpty else { backupMessage = "没有可新增的记录。"; return }
-        store.insert(contentsOf: items) {
+        backupBusy = true
+        store.insert(contentsOf: items, onSaved: {
+            backupBusy = false
             backupMessage = "新增 \(items.count) 条，跳过重复或无效记录 \(backup.items.count - items.count) 条。"
-        }
+        }, onFailed: {
+            backupBusy = false
+            backupMessage = "尚未保存到本机，请在存储提醒中重试保存。"
+        })
     }
 
     // MARK: - 系统卡
@@ -502,7 +508,16 @@ struct AboutView: View {
                     .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)
                     ?? ""
                 if let url = URL(string: "mailto:beibianyang886@gmail.com?subject=\(subject)") {
-                    openURL(url)
+                    openURL(url) { accepted in
+                        if !accepted {
+                            UIPasteboard.general.string = "beibianyang886@gmail.com"
+                            emailCopied = true
+                            Task {
+                                try? await Task.sleep(for: .seconds(2))
+                                emailCopied = false
+                            }
+                        }
+                    }
                 }
             } label: {
                 HStack(spacing: 14) {
@@ -511,7 +526,7 @@ struct AboutView: View {
                         .foregroundStyle(AppPalette.accent)
                         .frame(width: 28)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Bug 反馈邮箱")
+                        Text(emailCopied ? "已复制邮箱地址" : "Bug 反馈邮箱")
                             .font(.body.weight(.medium))
                             .foregroundStyle(AppPalette.accent)
                         Text("beibianyang886@gmail.com")

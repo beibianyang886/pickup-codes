@@ -86,6 +86,7 @@ struct RecentlyDeletedView: View {
     @EnvironmentObject private var store: PickupStore
     @State private var confirmRestore = false
     @State private var confirmPurge = false
+    @State private var purgeItem: PickupCode?
 
     var body: some View {
         List {
@@ -107,7 +108,7 @@ struct RecentlyDeletedView: View {
                             Button("恢复") { store.restore(ids: [item.uuid]) }
                                 .buttonStyle(.bordered)
                             Button(role: .destructive) {
-                                store.permanentlyDelete(ids: [item.uuid])
+                                purgeItem = item
                             } label: {
                                 Image(systemName: "trash")
                             }
@@ -126,6 +127,16 @@ struct RecentlyDeletedView: View {
         }
         .navigationTitle("最近删除")
         .onAppear { store.expireTrash() }
+        .confirmationDialog("彻底删除这条取件记录？",
+                            isPresented: Binding(get: { purgeItem != nil }, set: { if !$0 { purgeItem = nil } }),
+                            titleVisibility: .visible, presenting: purgeItem) { item in
+            Button("彻底删除 \(item.code)", role: .destructive) {
+                store.permanentlyDelete(ids: [item.uuid])
+            }
+            Button("取消", role: .cancel) {}
+        } message: { _ in
+            Text("取件码和原始短信将从最近删除中移除，此操作无法撤销。")
+        }
         .confirmationDialog("恢复全部 \(store.deleted.count) 条记录？", isPresented: $confirmRestore, titleVisibility: .visible) {
             Button("全部恢复") { store.restore(ids: Set(store.deleted.map(\.uuid))) }
             Button("取消", role: .cancel) {}

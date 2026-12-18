@@ -19,6 +19,7 @@ struct AddPickupCodeView: View {
     @State private var candidates: [ParsedPickup] = []
     @State private var isParsing = false
     @State private var isSaving = false
+    @State private var saveFailed = false
     @State private var suggested: ParsedPickup?
     @State private var photo: PhotosPickerItem?
     @State private var review: ImportBatch?
@@ -63,6 +64,15 @@ struct AddPickupCodeView: View {
             .background(AppBackground())
             .navigationTitle(editing == nil ? "添加取件码" : "编辑取件码")
             .interactiveDismissDisabled(isSaving)
+            .alert("未能保存", isPresented: $saveFailed) {
+                Button("重试保存") {
+                    store.retrySave()
+                    finishAfterWrite()
+                }
+                Button("返回列表", role: .cancel) { dismiss() }
+            } message: {
+                Text("记录暂存在内存中，请检查存储空间并重试。退出应用前请确认已保存。")
+            }
             .onChangeCompat(of: photo) { picked in
                 guard let picked else { return }
                 recognize(picked)
@@ -84,18 +94,20 @@ struct AddPickupCodeView: View {
                     Button(candidates.count > 1 && editing == nil
                            ? "核对导入 \(candidates.count) 条" : "保存") {
                         if candidates.count > 1 && editing == nil {
-                            review = ImportBatch(
-                                items: candidates,
-                                source: fromScreenshot ? "" : smsText)
+                            review = editedBatch
                         } else {
                             save()
                         }
                     }
                         .glassButton(prominent: true, tint: AppPalette.accent)
-                        .disabled(isParsing || isSaving || code.trimmingCharacters(in: .whitespacesAndNewlines).count > 32 || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(isParsing || isSaving || (candidates.count <= 1 && !validCode))
                 }
             }
         }
+    }
+
+    private var validCode: Bool {
+        (1...32).contains(code.trimmingCharacters(in: .whitespacesAndNewlines).count)
     }
 
     private var inputSection: some View {
@@ -126,11 +138,26 @@ struct AddPickupCodeView: View {
             }
             if candidates.count > 1 {
                 Button("逐条核对并批量导入（\(candidates.count)）") {
-                    review = ImportBatch(items: candidates, source: fromScreenshot ? "" : smsText)
+                    review = editedBatch
                 }
                 .buttonStyle(.borderless)
             }
         }
+    }
+
+    /// 表单里的第一条可能已由用户修正，进入批量核对时不能用最初识别值覆盖。
+    private var editedBatch: ImportBatch {
+        var items = candidates
+        if !items.isEmpty {
+            let editedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+            if items[0].code != editedCode { items[0].rawText = "" }
+            items[0].code = editedCode
+            items[0].carrier = carrier
+            items[0].station = station
+            items[0].note = note
+            items[0].platform = platform
+        }
+        return ImportBatch(items: items, source: fromScreenshot ? "" : smsText)
     }
 
     private func replaceSource(_ value: String, screenshot: Bool) {
@@ -227,7 +254,7 @@ struct AddPickupCodeView: View {
                 value.platform = platform
                 value.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
             }
-            dismiss()
+            finishAfterWrite()
             return
         }
         isSaving = true
@@ -250,6 +277,17 @@ struct AddPickupCodeView: View {
             rawText: saveSMS && !fromScreenshot ? ownRawText : ""
         )
         store.insert(item)
-        dismiss()
+        finishAfterWrite()
+    }
+
+    private func finishAfterWrite() {
+        isSaving = true
+        Task { @MainActor in
+            if await store.waitForWrites() {
+                dismiss()
+            } else {
+                saveFailed = true
+            }
+        }
     }
 }

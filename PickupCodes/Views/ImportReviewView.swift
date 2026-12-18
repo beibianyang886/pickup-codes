@@ -18,6 +18,9 @@ struct ImportReviewView: View {
     @State private var selected: Set<Int>
     @State private var keepDuplicates = false
     @State private var saveFailed = false
+    @State private var saving = false
+    @State private var unsavedCount = 0
+    @State private var pendingSource = ""
 
     init(batch: ImportBatch, onSaved: @escaping (Int) -> Void) {
         self.batch = batch
@@ -59,6 +62,7 @@ struct ImportReviewView: View {
                         Spacer()
                         Button("全不选") { selected = [] }
                     }
+                    .buttonStyle(.borderless)
                     .font(.subheadline)
                     if chosen.count > unique.count {
                         Toggle("保留勾选的同码同站记录", isOn: $keepDuplicates)
@@ -97,33 +101,66 @@ struct ImportReviewView: View {
                     }
                 }
             }
+            .allowsHitTesting(!saving && unsavedCount == 0)
+            .accessibilityHidden(unsavedCount > 0)
+            .interactiveDismissDisabled(saving || unsavedCount > 0)
             .alert("未能保存", isPresented: $saveFailed) {
-                Button("知道了", role: .cancel) {}
+                Button("重试保存") { retry() }
+                Button("稍后再试", role: .cancel) {}
             } message: {
-                Text("取件码还没落盘，请检查存储空间后在本页重试导入，不要直接关闭。")
+                Text("记录暂存在内存中。请检查存储空间后重试保存，无需重复导入。")
             }
             .navigationTitle("核对取件码")
             .navigationBarTitleDisplayMode(.inline)
             .scrollDismissesKeyboard(.interactively)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(unsavedCount > 0 ? "返回列表" : "取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("导入 \(fresh.count) 条") {
-                        let source = fresh.count == items.count ? batch.source : ""
-                        // 等落盘确认再关闭；失败留在本页可重试，不假装成功。
-                        AutoImport.insert(fresh, rawText: source, into: store,
-                                          keepDuplicates: keepDuplicates,
-                                          onSaved: { count in
-                                              onSaved(count)
-                                              dismiss()
-                                          },
-                                          onFailed: {
-                                              saveFailed = true
-                                          })
+                    if unsavedCount > 0 {
+                        Button("重试保存") { retry() }
+                    } else {
+                        Button("导入 \(fresh.count) 条") {
+                            let source = fresh.count == items.count ? batch.source : ""
+                            saving = true
+                            let inserted = AutoImport.insert(fresh, rawText: source, into: store,
+                                                            keepDuplicates: keepDuplicates,
+                                                            onSaved: finish,
+                                                            onFailed: {
+                                                                saving = false
+                                                                unsavedCount = fresh.count
+                                                                pendingSource = source
+                                                                saveFailed = true
+                                                            })
+                            if inserted == 0 { saving = false }
+                        }
+                        .disabled(fresh.isEmpty)
                     }
-                    .disabled(fresh.isEmpty)
                 }
             }
+        }
+        .disabled(saving)
+    }
+
+    private func finish(_ count: Int) {
+        saving = false
+        onSaved(count)
+        dismiss()
+    }
+
+    private func retry() {
+        guard !saving else { return }
+        saving = true
+        Task { @MainActor in
+            if !store.readyToSync { store.retrySave() }
+            guard await store.waitForWrites() else {
+                saving = false
+                saveFailed = true
+                return
+            }
+            if !pendingSource.isEmpty {
+                AutoImport.markImported(fingerprint: AutoImport.fingerprint(of: pendingSource))
+            }
+            finish(unsavedCount)
         }
     }
 }

@@ -863,9 +863,9 @@ struct PickupCodeListView: View {
         if clipboardCandidates.count > 1 || AutoImport.newCandidates(clipboardCandidates, existing: codes).isEmpty {
             review = ImportBatch(items: clipboardCandidates, source: clipboardRawText)
         } else {
-            AutoImport.insert(clipboardCandidates, rawText: clipboardRawText, into: store) { _ in
+            AutoImport.insert(clipboardCandidates, rawText: clipboardRawText, into: store, onSaved: { _ in
                 feedbackTrigger += 1
-            }
+            })
         }
     }
 

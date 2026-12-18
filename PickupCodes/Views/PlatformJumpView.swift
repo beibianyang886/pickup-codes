@@ -78,6 +78,7 @@ struct PlatformJumpView: View {
                         withAnimation(.pickupSpring) {
                             switch destination {
                             case .app: lastJumpMessage = "已打开\(target.name)"
+                            case .fallback: lastJumpMessage = "已打开备用入口，请在对应平台查看取件信息"
                             case .web: lastJumpMessage = "已打开\(target.name)网页版"
                             case .failed: lastJumpMessage = "无法打开\(target.name)，请稍后再试"
                             }

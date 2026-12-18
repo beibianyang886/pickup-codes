@@ -14,12 +14,23 @@ swiftc -swift-version 5 PickupCodes/Models/PickupPlatform.swift \
     Tests/PickupRecordsTests.swift -o "$test_dir/records-tests"
 "$test_dir/records-tests"
 
-if [ "$(uname -s)" = Darwin ]; then
-    swiftc -swift-version 5 PickupCodes/Models/PickupPlatform.swift \
-        PickupCodes/Models/PickupRecords.swift PickupCodes/Services/BackupService.swift \
-        PickupCodes/Models/PickupCode.swift Tests/PickupStoreTests.swift \
-        -o "$test_dir/store-tests"
-    "$test_dir/store-tests"
-else
-    echo '当前平台缺少 Apple 框架，跳过 macOS 存储集成测试。'
+swiftc -swift-version 5 PickupCodes/Services/PlatformJump.swift \
+    PickupCodes/Services/UpdateChecker.swift Tests/ServiceTests.swift \
+    -o "$test_dir/service-tests"
+"$test_dir/service-tests"
+
+set --
+if [ "$(uname -s)" = Linux ]; then
+    set -- -I Tests/Linux Tests/Linux/Support.swift
 fi
+swiftc -swift-version 5 "$@" PickupCodes/Models/PickupPlatform.swift \
+    PickupCodes/Models/PickupRecords.swift PickupCodes/Services/BackupService.swift \
+    PickupCodes/Models/PickupCode.swift Tests/PickupStoreTests.swift \
+    -o "$test_dir/store-tests"
+"$test_dir/store-tests"
+swiftc -swift-version 5 "$@" PickupCodes/Models/PickupPlatform.swift \
+    PickupCodes/Models/PickupRecords.swift PickupCodes/Services/BackupService.swift \
+    PickupCodes/Models/PickupCode.swift PickupCodes/Services/PickupCodeParser.swift \
+    PickupCodes/Services/AutoImport.swift Tests/UserJourneyTests.swift \
+    -o "$test_dir/journey-tests"
+"$test_dir/journey-tests"

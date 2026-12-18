@@ -39,7 +39,7 @@ struct PickupStoreTests {
         var saved = false
         var item = PickupCode(code: "8-2-1234", station: "北门")
         item.snoozedUntil = Date(timeIntervalSince1970: 2_000_000_000)
-        store.insert(contentsOf: [item]) { saved = true }
+        store.insert(contentsOf: [item], onSaved: { saved = true }, onFailed: { preconditionFailure("写入失败") })
         precondition(!saved && !store.readyToSync)
         store.delete(id: id)
         waitForSave(store)
@@ -61,6 +61,7 @@ struct PickupStoreTests {
         let raw = try failed.originalDataForRecovery()
         precondition(raw == broken)
         var invalid = backup
+        invalid.items = [invalid.items[0]]
         invalid.items[0].code = ""
         do {
             try failed.recover(from: invalid)
@@ -68,7 +69,9 @@ struct PickupStoreTests {
         } catch CocoaError.fileReadCorruptFile {}
         let original = try Data(contentsOf: json)
         precondition(original == broken)
-        try failed.recover(from: backup)
+        var mixed = backup
+        mixed.items.append(invalid.items[0])
+        try failed.recover(from: mixed)
         precondition(failed.readyToSync && failed.codes.count == 3)
         precondition(failed.item(id: item.uuid)?.snoozedUntil == item.snoozedUntil)
         let copies = try manager.contentsOfDirectory(at: json.deletingLastPathComponent(),

@@ -1,6 +1,7 @@
-import Combine
 import Foundation
 import SQLite3
+#if canImport(SwiftUI)
+import Combine
 import SwiftUI
 
 extension PickupPlatform {
@@ -40,6 +41,8 @@ extension PickupPlatform {
         }
     }
 }
+
+#endif
 
 /// 取件码数据层（替代 SwiftData，iOS 16 起可用）：
 /// Codable JSON 文件存 Application Support，ObservableObject 发布变化，
@@ -134,6 +137,7 @@ final class PickupStore: ObservableObject {
         guard !needsRecovery else { return }
         let cutoff = Date().addingTimeInterval(-30 * 86400)
         guard deleted.contains(where: { ($0.deletedAt ?? .distantPast) <= cutoff }) else { return }
+        revision &+= 1
         deleted.removeAll { ($0.deletedAt ?? .distantPast) <= cutoff }
         save()
     }
@@ -181,6 +185,21 @@ final class PickupStore: ObservableObject {
 
     func retrySave() {
         save()
+    }
+
+    /// 等待串行写入及其主队列回调，避免快捷指令用固定延时猜测保存结果。
+    @MainActor
+    func waitForWrites() async -> Bool {
+        while !readyToSync && !needsRecovery {
+            let target = revision
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                saveQueue.async {
+                    DispatchQueue.main.async { continuation.resume() }
+                }
+            }
+            if revision == target { break }
+        }
+        return readyToSync
     }
 
     private func save(onSaved: (() -> Void)? = nil, onFailed: (() -> Void)? = nil) {
@@ -249,6 +268,7 @@ final class PickupStore: ObservableObject {
     /// 最近删除里彻底删除（连短信原文一起清掉），不可恢复。
     func permanentlyDelete(ids: Set<UUID>) {
         guard !ids.isEmpty, !needsRecovery else { return }
+        revision &+= 1
         deleted.removeAll { ids.contains($0.uuid) }
         save()
     }
@@ -281,16 +301,23 @@ final class PickupStore: ObservableObject {
                 !$0.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     && seenIDs.insert($0.uuid).inserted
             }
-            guard !decoded.isEmpty && salvaged.isEmpty else {
-                let archive = PickupArchive(salvaged)
-                codes = archive.active
-                deleted = archive.deleted
-                needsRecovery = false
-                persistedRevision = revision
-                if salvaged.count < decoded.count { save() }
-                return
+            guard decoded.isEmpty || !salvaged.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            if salvaged.count < decoded.count {
+                // 修复不完整记录前保留原始字节。复制失败时保持只读。
+                let copy = fileURL.deletingLastPathComponent()
+                    .appendingPathComponent("codes-recovery-\(UUID().uuidString).json")
+                try FileManager.default.copyItem(at: fileURL, to: copy)
             }
-            throw CocoaError(.fileReadCorruptFile)
+            let archive = PickupArchive(salvaged)
+            codes = archive.active
+            deleted = archive.deleted
+            needsRecovery = false
+            if decoded.count != codes.count + deleted.count {
+                save()
+            } else {
+                persistedRevision = revision
+            }
+            return
         } catch CocoaError.fileReadNoSuchFile {
             // 只有文件不存在才尝试迁移，避免因读取失败而覆盖已有文件。
         } catch {

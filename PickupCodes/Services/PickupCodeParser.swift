@@ -106,15 +106,15 @@ enum PickupCodeParser {
             result.append(character)
         }
         var joined = result + pendingWhitespace
-        // OCR 还会把码本身拆开（「123 456」「8 - 2 - 3456」「6-1-\n1024」）：
-        // 拼合数字组之间、以及连字符两侧的空白。拼出的长数字仍受
-        // isValidCode 的手机号/日期/400 电话排除规则约束，不增加误报面。
-        for pattern in ["(?<=[0-9０-９])[ \\t]+(?=[0-9０-９])",
-                        "(?<=[0-9０-９])\\s*\n\\s*(?=[0-9０-９])",
-                        "(?<=[0-9０-９A-Za-z])\\s+(?=[-－−‐‑–—])",
-                        "(?<=[-－−‐‑–—])\\s+(?=[0-9０-９A-Za-z])"] {
+        // 只拼接明确的货架号和标签后的分组数字。多行独立包裹和时间不能连成一个码。
+        joined = joined.replacingOccurrences(
+            of: #"(?<=[0-9０-９A-Za-zＡ-Ｚａ-ｚ])\s*([-－−‐‑–—])\s*(?=[0-9０-９])"#,
+            with: "$1", options: .regularExpression)
+        let label = #"((?:取件|提货|开柜|自提|取货|出库)码[为是：:\s]*)"#
+        for (digits, replacement) in [(#"(\d{3})\s+(\d{3})"#, "$1$2$3"),
+                                      (#"(\d{2})[ \t]+(\d{2})[ \t]+(\d{2})"#, "$1$2$3$4")] {
             joined = joined.replacingOccurrences(
-                of: pattern, with: "", options: .regularExpression)
+                of: label + digits + #"(?![\d\-:：])"#, with: replacement, options: .regularExpression)
         }
         return joined
     }
@@ -422,6 +422,7 @@ enum PickupCodeParser {
     ) -> [(code: String, range: Range<String.Index>)] {
         var found: [(code: String, range: Range<String.Index>)] = []
         var seen = Set<String>()
+        let sensitive = containsCredential(text)
         func add(_ raw: String, range: Range<String.Index>) {
             let code = raw.replacingOccurrences(of: "[−‐‑–—]", with: "-", options: .regularExpression)
                 .trimmingCharacters(
@@ -434,17 +435,33 @@ enum PickupCodeParser {
             for match in allMatchRanges(pattern: pattern, in: text) {
                 add(match.text, range: match.range)
                 // 只在明确的取件码后接续读同一串中的码，不扫描后面的尾号或电话。
+                guard found.last?.range == match.range else { continue }
+                // OCR 列表仅在标签后按独立的等长纯数字行续读。
+                if match.text.count == 6 && match.text.allSatisfy(\.isNumber) && !sensitive {
+                    var cursor = match.range.upperBound
+                    while let row = nextNumericRow.firstMatch(in: text, options: .anchored,
+                                                              range: NSRange(cursor..., in: text)),
+                          let number = Range(row.range(at: 1), in: text) {
+                        add(String(text[number]), range: number)
+                        cursor = number.upperBound
+                    }
+                }
                 var end = match.range.upperBound
                 while end < text.endIndex,
                       let next = followingCode.firstMatch(in: text, options: .anchored,
                                                          range: NSRange(end..., in: text)),
                       let r = Range(next.range(at: 1), in: text) {
+                    // 逗号后还有金额、年份或验证码时，不能作为并列取件码。
+                    let suffix = text[r.upperBound...].drop(while: { $0 == " " || $0 == "\t" })
+                    if let first = suffix.first, !first.isNewline, !"，,。；;、/和及！？!?】」』”".contains(first) &&
+                        !suffix.hasPrefix("请") && !suffix.hasPrefix("取件") { break }
+                    if containsCredential(String(suffix.prefix(16))) { break }
                     add(String(text[r]), range: r)
                     end = r.upperBound
                 }
             }
         }
-        if !containsCredential(text), contextKeywords.contains(where: { text.contains($0) }) {
+        if !sensitive, contextKeywords.contains(where: { text.contains($0) }) {
             for pattern in bareCodePatterns {
                 for match in allMatchRanges(pattern: pattern, in: text) {
                     add(match.text, range: match.range)
@@ -471,13 +488,16 @@ enum PickupCodeParser {
     private static let openQuote = "[【「『“‘\"＂(（\\[]?"
     private static let closeQuote = "[】」』”’\"＂)）\\]]?"
 
+    private static let nextNumericRow = try! NSRegularExpression(
+        pattern: #"[ \t]*\r?\n[ \t]*([0-9０-９]{6})(?=[ \t]*(?:\r?\n|$))"#)
+
     private static let followingCode = try! NSRegularExpression(
         pattern: "\\s*[、，,/和及]\\s*([\(alphanumerics)][-－−‐‑–—\(alphanumerics)]{3,15})(?![-－−‐‑–—\(alphanumerics)])")
 
     /// 显式标注格式（无需上下文）
     private static let explicitCodePatterns: [NSRegularExpression] = [
         // 取件码8-2-3456 / 取件码为123456 / 提货码：88231 / 开柜码654321 / 自提码A12345
-        "(?:取件码|提货码|出库码|自提码|开柜码|取货码|柜码|取件号|提货号|取件密码|提货密码|开柜密码|取货密码|取货编号|取件编号|提货编号)】?(?:为|是)?[：:\\s]*\(openQuote)\\s*([\(alphanumerics)][-－−‐‑–—\(alphanumerics)]{2,15})(?![-－−‐‑–—\(alphanumerics)])",
+        "(?:取件码|提货码|出库码|自提码|开柜码|取货码|柜码|取件号|提货号|取件密码|提货密码|开柜密码|取货密码|取货编号|取件编号|提货编号)】?(?:分别)?(?:为|是)?[：:\\s]*\(openQuote)\\s*([\(alphanumerics)][-－−‐‑–—\(alphanumerics)]{2,15})(?![-－−‐‑–—\(alphanumerics)])",
         // 凭5-2-7788取件 / 凭取件码123456取件
         "凭(?:取件码|取件密码|密码|码)?\\s*\(openQuote)\\s*([\(alphanumerics)][-－−‐‑–—\(alphanumerics)]{3,15})\(closeQuote)\\s*(?:取件|提货|开柜|到|至|前往)",
         // 凭码/输入/扫码 123456 取件
@@ -609,6 +629,8 @@ enum PickupCodeParser {
 
     private static let headerPattern = try! NSRegularExpression(pattern: "【([^】]{1,30})】")
     private static let notePattern = try! NSRegularExpression(pattern: "(?:手机尾号|尾号)\\s*([0-9]{4})(?![0-9])")
+    private static let namedDestination = try! NSRegularExpression(
+        pattern: #"(?:已到达|已到|已放入|已存入|投递至|送至|请到|前往)[【「]([^】」\n]{1,28}(?:驿站|柜|店|自提点|代收点|服务站|快递超市|兔喜生活))[】」]"#)
     private static let branchPattern = try! NSRegularExpression(
         pattern: "(?:已到达|已到|送至|请到|放入|前往)【?([^，。,；;：:【】\\s]{1,20}(?:分店|门店|店))】?(?=[，。,；;\\s]|$)")
     private static let stationPatterns: [NSRegularExpression] = {
@@ -625,6 +647,7 @@ enum PickupCodeParser {
     }()
 
     private static func extractStation(from text: String) -> String {
+        if let named = firstMatch(pattern: namedDestination, in: text) { return named }
         // 同一品牌有多家门店，正文的明确地址优先于通用品牌抬头。
         if let destination = firstMatch(pattern: stationPatterns[0], in: text),
            !stationKeywords.contains(destination), !destination.contains("取件码"),

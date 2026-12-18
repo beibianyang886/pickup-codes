@@ -1,4 +1,10 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+#if canImport(UIKit) && canImport(SwiftUI)
 import SwiftUI
+#endif
 
 /// 一次检测到的新版信息（来自 GitHub Release）。
 struct UpdateInfo: Identifiable {
@@ -65,6 +71,14 @@ enum UpdateChecker {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            return result(data: data, status: status, installed: currentBuild)
+        } catch {
+            return .failed
+        }
+    }
+
+    static func result(data: Data, status: Int, installed: Int) -> UpdateCheckResult {
+        do {
             if status == 404 { return .privateOrNotFound }
             if status == 403 || status == 429 { return .rateLimited }
             guard status == 200,
@@ -74,12 +88,12 @@ enum UpdateChecker {
                   let latestBuild = Int(tag.dropFirst(6)), latestBuild > 0 else {
                 return .failed
             }
-            guard latestBuild > currentBuild else {
+            guard latestBuild > installed else {
                 return .upToDate(tag: tag)
             }
             let title = (json["name"] as? String) ?? "取件通 \(tag)"
             let body = (json["body"] as? String) ?? ""
-            let htmlURL = (json["html_url"] as? String).flatMap(URL.init(string:)) ?? releasesURL
+            let htmlURL = repoURL.appendingPathComponent("releases/tag").appendingPathComponent(tag)
             return .updateAvailable(UpdateInfo(
                 tag: tag,
                 build: latestBuild,
@@ -117,6 +131,7 @@ enum UpdateChecker {
     }
 }
 
+#if canImport(UIKit) && canImport(SwiftUI)
 /// 发现新版时的弹窗（sheet）：新版本号 + 更新内容 + 当前版本，
 /// 「去下载」跳 Releases 页，「稍后再说」关闭。
 struct UpdatePromptView: View {
@@ -177,3 +192,4 @@ struct UpdatePromptView: View {
         .presentationDragIndicator(.visible)
     }
 }
+#endif

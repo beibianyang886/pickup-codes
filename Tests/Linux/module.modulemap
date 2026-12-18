@@ -1,0 +1,10 @@
+module SQLite3 [system] {
+    header "sqlite.h"
+    link "sqlite3"
+    export *
+}
+module TestCrypto [system] {
+    header "digest.h"
+    link "crypto"
+    export *
+}

@@ -1,0 +1,64 @@
+import Foundation
+
+@main
+struct ServiceTests {
+    @MainActor
+    static func main() async throws {
+        var checks = 0
+        func check(_ value: Bool, _ name: String) {
+            precondition(value, name)
+            checks += 1
+        }
+        let plist = try PropertyListSerialization.propertyList(
+            from: Data(contentsOf: URL(fileURLWithPath: "PickupCodes/Info.plist")),
+            format: nil) as! [String: Any]
+        let schemes = plist["LSApplicationQueriesSchemes"] as! [String]
+        let fm = FileManager.default
+        for target in PlatformJump.targets {
+            let assets = "PickupCodes/Assets.xcassets/platform-\(target.id).imageset/Contents.json"
+            check(fm.fileExists(atPath: assets), "图标")
+            var attempts: [URL] = []
+            let app = await PlatformJump.resolve(target) { url in attempts.append(url); return true }
+            check(app == .app && attempts.count == 1, "首选直达")
+            if target.fallbackAppURL != nil {
+                var calls = 0
+                let fallback = await PlatformJump.resolve(target) { _ in calls += 1; return calls == 2 }
+                check(fallback == .fallback, "首选失败，改用备用入口")
+            }
+            let web = await PlatformJump.resolve(target) { url in
+                if url.scheme == "https" { return true }
+                check(schemes.contains(url.scheme!), "Scheme 必须声明")
+                return false
+            }
+            check(web == .web, "未安装时回退网页")
+            check(await PlatformJump.resolve(target) { _ in false } == .failed, "全部失败")
+        }
+        let guide = try String(contentsOfFile: "PickupCodes/Views/OnboardingView.swift", encoding: .utf8)
+        for index in 1...5 {
+            let data: Data
+            if index <= 3 {
+                let name = "onboard-step\(index)"
+                data = try Data(contentsOf: URL(fileURLWithPath: "PickupCodes/Assets.xcassets/\(name).imageset/\(name).jpg"))
+            } else {
+                let marker = "private static let step\(index) = \"\"\""
+                let chunk = guide.components(separatedBy: marker)[1].components(separatedBy: "\"\"\"")[0]
+                data = Data(base64Encoded: chunk, options: .ignoreUnknownCharacters)!
+            }
+            check(data.starts(with: [0xff, 0xd8]) && data.suffix(2) == Data([0xff, 0xd9]), "教程图片 \(index)")
+        }
+        let payload = Data(###"{"tag_name":"build-141","body":"## **取件通**","html_url":"https://example.org"}"###.utf8)
+        if case .updateAvailable(let info) = UpdateChecker.result(data: payload, status: 200, installed: 140) {
+            check(info.notes == "取件通" && info.releaseURL.host == "github.com", "新版本提示与下载地址")
+        } else { preconditionFailure("新版") }
+        if case .upToDate = UpdateChecker.result(data: payload, status: 200, installed: 141) { checks += 1 }
+        else { preconditionFailure("相同版本") }
+        for status in [403, 429, 404, 500, 200] {
+            let result = UpdateChecker.result(data: Data("{}".utf8), status: status, installed: 141)
+            switch (status, result) {
+            case (403, .rateLimited), (429, .rateLimited), (404, .privateOrNotFound), (500, .failed), (200, .failed): checks += 1
+            default: preconditionFailure("错误响应 \(status)")
+            }
+        }
+        print("通过 \(checks) 项平台入口、资源与更新检查")
+    }
+}

@@ -96,6 +96,16 @@ enum PickupCodeParserTests {
         【验证码】您的验证码为778899，5分钟内有效，
         请勿泄露。
         """
+        for tail in ["778899是您的支付验证码", "2026年12月18日截止", "1234元", "1234号柜", "1234.50元"] {
+            check("并列数字排除 \(tail)", PickupCodeParser.parseAll("取件码123456，" + tail).map(\.code) == ["123456"])
+        }
+        check("方括号网点优先", PickupCodeParser.parse("【菜鸟驿站】您的快递已到【幸福路菜鸟驿站】，取件码123456")?.station == "幸福路菜鸟驿站")
+        check("分组柜码", PickupCodeParser.parse("【丰巢】取件码 18 23 56")?.code == "182356")
+        check("断行货架号", PickupCodeParser.parse("取件码：8 - 2 -\n3456")?.code == "8-2-3456")
+        check("分别为", PickupCodeParser.parseAll("取件码分别为123456和234567").map(\.code) == ["123456", "234567"])
+        check("三行货架码", PickupCodeParser.parseAll("取件码\n6-1-1024\n6-2-2048\n6-3-4096").map(\.code) == ["6-1-1024", "6-2-2048", "6-3-4096"])
+        check("三行柜码", PickupCodeParser.parseAll("取件码\n123456\n234567\n345678").map(\.code) == ["123456", "234567", "345678"])
+        check("时间不拼到取件码后", PickupCodeParser.parse("取件码 123456 18:00前领取")?.code == "123456")
         let screenshotParsed = PickupCodeParser.parseAll(screenshotOCR)
         check("截图OCR六条识别五条", screenshotParsed.map(\.code) == ["6-1-1024", "6-2-2048", "6-3-4096", "246810", "B-2-3456"])
         check("截图OCR京东平台与快递柜", screenshotParsed.first { $0.code == "246810" }?.platform == .jd

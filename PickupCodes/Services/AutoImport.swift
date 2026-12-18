@@ -189,9 +189,8 @@ enum AutoImport {
                                    sync: ([PickupCode]) async -> Void) async -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "未识别到取件码" }
-        let parsed = await Task.detached(priority: .userInitiated) {
-            PickupCodeParser.parseAll(text)
-        }.value
+        // 规则优先，解析不出时 AI 兜底（本机优先，云端需用户开启）
+        let parsed = await AIParser.parseWithFallback(text)
         guard !parsed.isEmpty else { return "未识别到取件码" }
         guard !store.needsRecovery else {
             return "取件通数据待恢复，请解锁后打开取件通按提示恢复，再重新导入"

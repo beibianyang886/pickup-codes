@@ -201,9 +201,7 @@ struct AddPickupCodeView: View {
         isParsing = true
         Task { @MainActor in
             defer { isParsing = false }
-            var results = await Task.detached(priority: .userInitiated) {
-                PickupCodeParser.parseAll(source)
-            }.value
+            var results = await AIParser.parseWithFallback(source)
             guard source == smsText else { return }
             if fromScreenshot {
                 for index in results.indices { results[index].rawText = "" }

@@ -267,6 +267,13 @@ struct AboutView: View {
             .buttonStyle(PressableScaleButtonStyle())
             Divider()
 
+            NavigationLink { AISettingsView() } label: {
+                settingsRow(icon: "sparkles", title: "AI 增强解析",
+                            value: AIParser.onDeviceAvailable ? "本机可用" : (AIParser.cloudEnabled ? "云端已开" : "未开启"))
+            }
+            .buttonStyle(PressableScaleButtonStyle())
+            Divider()
+
             HStack(spacing: 14) {
                 Image(systemName: "rectangle.on.rectangle")
                     .font(.system(size: 17, weight: .semibold))

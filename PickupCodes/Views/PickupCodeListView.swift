@@ -796,8 +796,9 @@ struct PickupCodeListView: View {
                 let fingerprint = AutoImport.fingerprint(of: text)
                 guard !AutoImport.isImported(fingerprint: fingerprint),
                       !AutoImport.isDismissed(fingerprint: fingerprint) else { return }
-                let parsed = PickupCodeParser.parseAll(text)
-                DispatchQueue.main.async {
+                Task { @MainActor in
+                let parsed = await AIParser.parseWithFallback(text)
+                do {
                     guard UIPasteboard.general.changeCount == count,
                           !AutoImport.isImported(fingerprint: fingerprint),
                           !AutoImport.isDismissed(fingerprint: fingerprint) else { return }
@@ -806,6 +807,7 @@ struct PickupCodeListView: View {
                         clipboardCandidates = fresh
                         clipboardRawText = fresh.isEmpty ? "" : text
                     }
+                }
                 }
             }
         }

@@ -110,3 +110,48 @@ struct PickupActivityAttributes: ActivityAttributes {
         }
     }
 }
+
+// MARK: - 小组件「已取」核销（iOS 17+ 交互小组件）
+
+#if canImport(AppIntents)
+import AppIntents
+import WidgetKit
+
+extension WidgetShared {
+    static let pickedQueueKey = "widget.pickedQueue"
+
+    /// 小组件点「已取」后把 id 写入 App Group 队列，主 App 回前台时应用到数据层。
+    static func enqueuePicked(id: String) {
+        guard let defaults else { return }
+        var queue = defaults.stringArray(forKey: pickedQueueKey) ?? []
+        if !queue.contains(id) { queue.append(id) }
+        defaults.set(queue, forKey: pickedQueueKey)
+        // 立刻从快照移除，小组件马上刷新
+        var snapshot = WidgetSnapshot.load()
+        snapshot.items.removeAll { $0.id == id }
+        snapshot.pendingCount = max(0, snapshot.pendingCount - 1)
+        snapshot.updatedAt = Date()
+        _ = snapshot.save()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    static func drainPickedQueue() -> [String] {
+        guard let defaults else { return [] }
+        let queue = defaults.stringArray(forKey: pickedQueueKey) ?? []
+        if !queue.isEmpty { defaults.removeObject(forKey: pickedQueueKey) }
+        return queue
+    }
+}
+
+@available(iOS 17.0, *)
+struct MarkPickedIntent: AppIntent {
+    static var title: LocalizedStringResource = "标记已取"
+    @Parameter(title: "取件码 ID") var itemID: String
+    init() { itemID = "" }
+    init(itemID: String) { self.itemID = itemID }
+    func perform() async throws -> some IntentResult {
+        WidgetShared.enqueuePicked(id: itemID)
+        return .result()
+    }
+}
+#endif

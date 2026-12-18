@@ -52,11 +52,11 @@ enum AIParser {
 
     /// 规则优先；规则为空且文本像取件短信时 AI 兜底。
     static func parseWithFallback(_ text: String, allowCloud: Bool = true) async -> [ParsedPickup] {
-        let ruled = PickupCodeParser.parseAll(text)
+        let ruled = CustomRules.apply(PickupCodeParser.parseAll(text), to: text)
         if !ruled.isEmpty { return ruled }
         guard looksLikePickupText(text), anyAvailable else { return ruled }
         let ai = await aiParse(text, allowCloud: allowCloud)
-        return ai.filter { validate($0, in: text) }
+        return CustomRules.apply(ai.filter { validate($0, in: text) }, to: text)
     }
 
     /// 只对像取件短信的文本调 AI，避免验证码/营销短信白白调用与误报。

@@ -141,15 +141,25 @@ struct ContentView: View {
             if store.readyToSync { ReminderService.sync(codes: codes) }
         }
         .task {
+            applyWidgetPickedQueue()
             if store.readyToSync { ReminderService.sync(codes: codes) }
         }
         // 回前台重新核对灵动岛和提醒，即使没有增删取件码。
         .onChangeCompat(of: scenePhase) { phase in
             if phase == .active {
+                applyWidgetPickedQueue()
                 store.expireTrash()
                 if store.readyToSync { ReminderService.sync(codes: codes) }
             }
         }
+    }
+
+    /// 应用小组件「已取」队列（iOS 17+ 交互小组件核销）。
+    private func applyWidgetPickedQueue() {
+        #if canImport(AppIntents)
+        let ids = Set(WidgetShared.drainPickedQueue().compactMap(UUID.init(uuidString:)))
+        if !ids.isEmpty { store.markPickedUp(ids: ids) }
+        #endif
     }
 
     private func checkForUpdateOnLaunch() async {

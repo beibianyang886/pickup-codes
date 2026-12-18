@@ -84,6 +84,39 @@ enum PlatformJump {
         )
     ]
 
+    // MARK: - 入口开关与排序（用户自定义，存 UserDefaults）
+
+    private static let orderKey = "platformJump.order"
+    private static let hiddenKey = "platformJump.hidden"
+
+    static var orderedTargets: [Target] {
+        let order = UserDefaults.standard.stringArray(forKey: orderKey) ?? []
+        let sorted = targets.sorted {
+            (order.firstIndex(of: $0.id) ?? Int.max) < (order.firstIndex(of: $1.id) ?? Int.max)
+        }
+        return sorted
+    }
+
+    static var visibleTargets: [Target] {
+        let hidden = Set(UserDefaults.standard.stringArray(forKey: hiddenKey) ?? [])
+        let visible = orderedTargets.filter { !hidden.contains($0.id) }
+        return visible.isEmpty ? orderedTargets : visible
+    }
+
+    static func saveOrder(_ ids: [String]) {
+        UserDefaults.standard.set(ids, forKey: orderKey)
+    }
+
+    static func setHidden(_ id: String, _ hidden: Bool) {
+        var set = Set(UserDefaults.standard.stringArray(forKey: hiddenKey) ?? [])
+        if hidden { set.insert(id) } else { set.remove(id) }
+        UserDefaults.standard.set(Array(set), forKey: hiddenKey)
+    }
+
+    static func isHidden(_ id: String) -> Bool {
+        (UserDefaults.standard.stringArray(forKey: hiddenKey) ?? []).contains(id)
+    }
+
     enum Destination: Equatable { case app, fallback, web, failed }
 
     @MainActor

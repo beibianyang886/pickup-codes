@@ -12,6 +12,9 @@ struct ReminderSettingsView: View {
     @AppStorage(ReminderService.clockKey) private var minute = -1
     @AppStorage("privacy.saveSMS") private var saveSMS = true
     @AppStorage("privacy.exportSMS") private var exportSMS = true
+    @AppStorage(ReminderService.activityWindowKey) private var windowEnabled = false
+    @AppStorage(ReminderService.activityWindowStartKey) private var windowStart = 17 * 60 + 30
+    @AppStorage(ReminderService.activityWindowEndKey) private var windowEnd = 22 * 60
     @State private var denied = false
     @State private var clock = Date()
 
@@ -19,6 +22,16 @@ struct ReminderSettingsView: View {
         Binding(get: { minute >= 0 }, set: { enabled in
             minute = enabled ? 18 * 60 : -1
             refreshClock()
+        })
+    }
+
+    private func minuteBinding(_ value: Binding<Int>) -> Binding<Date> {
+        Binding(get: {
+            Calendar.current.date(bySettingHour: value.wrappedValue / 60,
+                                  minute: value.wrappedValue % 60, second: 0, of: Date()) ?? Date()
+        }, set: { date in
+            value.wrappedValue = Calendar.current.component(.hour, from: date) * 60
+                + Calendar.current.component(.minute, from: date)
         })
     }
 
@@ -58,6 +71,11 @@ struct ReminderSettingsView: View {
             }
             Section {
                 Toggle("灵动岛和锁屏实时活动隐藏码与站名", isOn: $hideActivity)
+                Toggle("灵动岛仅在取件时段显示", isOn: $windowEnabled)
+                if windowEnabled {
+                    DatePicker("开始", selection: minuteBinding($windowStart), displayedComponents: .hourAndMinute)
+                    DatePicker("结束", selection: minuteBinding($windowEnd), displayedComponents: .hourAndMinute)
+                }
                 Toggle("通知仅显示件数", isOn: $privateMode)
                 Toggle("新记录保存短信原文", isOn: $saveSMS)
                 Toggle("导出备份包含短信原文", isOn: $exportSMS)
@@ -75,6 +93,9 @@ struct ReminderSettingsView: View {
             denied = settings.authorizationStatus == .denied
         }
         .onChangeCompat(of: hideActivity) { _ in sync() }
+        .onChangeCompat(of: windowEnabled) { _ in sync() }
+        .onChangeCompat(of: windowStart) { _ in sync() }
+        .onChangeCompat(of: windowEnd) { _ in sync() }
         .onChangeCompat(of: lead) { _ in sync() }
         .onChangeCompat(of: minute) { _ in sync() }
         .onChangeCompat(of: merge) { _ in sync() }

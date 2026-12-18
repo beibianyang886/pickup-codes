@@ -279,6 +279,13 @@ struct AboutView: View {
             .buttonStyle(PressableScaleButtonStyle())
             Divider()
 
+            NavigationLink { CustomRulesView() } label: {
+                settingsRow(icon: "text.magnifyingglass", title: "自定义识别规则",
+                            value: CustomRules.rules.isEmpty ? "未设置" : "\(CustomRules.rules.count) 条")
+            }
+            .buttonStyle(PressableScaleButtonStyle())
+            Divider()
+
             HStack(spacing: 14) {
                 Image(systemName: "rectangle.on.rectangle")
                     .font(.system(size: 17, weight: .semibold))

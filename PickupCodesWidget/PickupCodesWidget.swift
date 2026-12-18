@@ -166,6 +166,20 @@ struct PickupWidgetView: View {
         item.station.isEmpty ? item.platform : item.station
     }
 
+    /// iOS 17+ 交互小组件「已取」核销按钮；低版本不显示。
+    @ViewBuilder
+    private func pickedButton(_ item: WidgetPickupItem) -> some View {
+        #if canImport(AppIntents)
+        if #available(iOS 17.0, *) {
+            Button(intent: MarkPickedIntent(itemID: item.id)) {
+                Text("已取").font(.caption2.weight(.semibold))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
+        }
+        #endif
+    }
+
     /// 中号：紧凑列表最多 5 个
     private var mediumView: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -193,6 +207,7 @@ struct PickupWidgetView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                    pickedButton(item)
                 }
             }
             Spacer(minLength: 0)
@@ -233,6 +248,7 @@ struct PickupWidgetView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                    pickedButton(item)
                 }
             }
             Spacer(minLength: 0)

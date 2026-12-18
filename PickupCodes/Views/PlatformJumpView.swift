@@ -18,6 +18,8 @@ struct PlatformJumpView: View {
     @State private var lastJumpMessage = ""
     @State private var jumpFeedback = 0
     @State private var entranceGeneration = 0
+    @State private var showingEdit = false
+    @State private var refreshToken = 0
 
     /// 图标网格：每格最小 80pt，iPhone 上自然排成 3–4 列
     private let columns = [
@@ -35,7 +37,7 @@ struct PlatformJumpView: View {
                             .foregroundStyle(.secondary)
 
                         platformGrid
-                            .id(entranceGeneration)
+                            .id(entranceGeneration * 1000 + refreshToken)
 
                         if !lastJumpMessage.isEmpty {
                             Text(lastJumpMessage)
@@ -56,6 +58,14 @@ struct PlatformJumpView: View {
                 .scrollEdgeFade()
             }
             .navigationTitle("平台取件")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("编辑入口") { showingEdit = true }
+                }
+            }
+            .sheet(isPresented: $showingEdit, onDismiss: { refreshToken += 1 }) {
+                PlatformEditView()
+            }
             .sensoryFeedbackCompat(.impactLight, trigger: jumpFeedback)
             .onChangeCompat(of: isActive) { active in
                 // 每次点开本 Tab 都重播：换代次让网格重建，
@@ -70,7 +80,7 @@ struct PlatformJumpView: View {
     /// 平台 App 图标平铺网格（无玻璃卡片背景）
     private var platformGrid: some View {
         LazyVGrid(columns: columns, spacing: 24) {
-            ForEach(Array(PlatformJump.targets.enumerated()), id: \.element.id) { index, target in
+            ForEach(Array(PlatformJump.visibleTargets.enumerated()), id: \.element.id) { index, target in
                 PlatformIconCell(target: target, index: index) {
                     jumpFeedback += 1
                     Task {
@@ -140,6 +150,41 @@ private struct PlatformIconCell: View {
                 withAnimation(.spring(response: 0.55, dampingFraction: 0.82)
                     .delay(Double(index) * 0.055)) {
                     appeared = true
+                }
+            }
+        }
+    }
+}
+
+
+/// 平台入口编辑：开关显示 + 拖动排序。
+private struct PlatformEditView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var targets: [PlatformJump.Target] = PlatformJump.orderedTargets
+    @State private var hidden: Set<String> = Set(
+        PlatformJump.targets.filter { PlatformJump.isHidden($0.id) }.map(\.id))
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(targets) { target in
+                    Toggle(target.name, isOn: Binding(
+                        get: { !hidden.contains(target.id) },
+                        set: { shown in
+                            if shown { hidden.remove(target.id) } else { hidden.insert(target.id) }
+                            PlatformJump.setHidden(target.id, !shown)
+                        }))
+                }
+                .onMove { offsets, destination in
+                    targets.move(fromOffsets: offsets, toOffset: destination)
+                    PlatformJump.saveOrder(targets.map(\.id))
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("编辑入口")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
                 }
             }
         }

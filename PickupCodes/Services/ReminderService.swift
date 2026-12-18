@@ -23,6 +23,19 @@ enum ReminderService {
     nonisolated static let deadlineKey = "reminder.deadlineLead"
     nonisolated static let privacyKey = "reminder.private"
     nonisolated static let enabledKey = "reminder.timeoutEnabled"
+    nonisolated static let activityWindowKey = "activity.windowEnabled"
+    nonisolated static let activityWindowStartKey = "activity.windowStart"
+    nonisolated static let activityWindowEndKey = "activity.windowEnd"
+
+    /// 灵动岛定时时段：开启后仅在时段内常驻（默认 17:30-22:00，可跨午夜）。
+    static var inActivityWindow: Bool {
+        guard UserDefaults.standard.bool(forKey: activityWindowKey) else { return true }
+        let start = UserDefaults.standard.object(forKey: activityWindowStartKey) as? Int ?? 17 * 60 + 30
+        let end = UserDefaults.standard.object(forKey: activityWindowEndKey) as? Int ?? 22 * 60
+        let now = Calendar.current.component(.hour, from: Date()) * 60
+            + Calendar.current.component(.minute, from: Date())
+        return start <= end ? (now >= start && now < end) : (now >= start || now < end)
+    }
     static var isEnabled: Bool {
         UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
     }
@@ -88,7 +101,7 @@ enum ReminderService {
             if #available(iOS 16.2, *), activity.activityState == .stale { return true }
             return activity.activityState == .active
         }
-        let summary = isEnabled ? PendingSummary(codes) : nil
+        let summary = (isEnabled && inActivityWindow) ? PendingSummary(codes) : nil
         for activity in activities where summary == nil || activity.id != current?.id {
             if #available(iOS 16.2, *) {
                 await activity.end(nil, dismissalPolicy: .immediate)

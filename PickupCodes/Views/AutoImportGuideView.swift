@@ -4,19 +4,17 @@ import UIKit
 /// 自动识别页：剪贴板一键识别 + 快捷指令自动化引导。
 ///
 /// 为什么不用分享扩展：分享扩展需要第二个 target + App Group 共享容器，
-/// 免费 Apple ID / AltStore 重签时扩展与 App Group 很容易失效或占名额；
-/// URL scheme（pickupcodes://import）+ 快捷指令更稳，效果接近：
-/// 短信一来自动化就把文本送进 App 自动解析入库。
+/// 免费 Apple ID / AltStore 重签时扩展与 App Group 很容易失效或占名额。
+/// 快捷指令自动化用 App Intent「导入取件码」后台入库：不打开 App，
+/// 锁屏时也能自动导入；旧 URL scheme（pickupcodes://import）保留备用，
+/// 但它要把 App 拉到前台，锁屏时会被系统拒绝。
 struct AutoImportGuideView: View {
     @EnvironmentObject private var store: PickupStore
     @State private var recognizing = false
 
     @State private var clipboardMessage = ""
     @State private var feedbackTrigger = 0
-    @State private var copiedTemplate = false
     @State private var showingOnboarding = false
-
-    private let urlTemplate = "pickupcodes://import?text="
 
     var body: some View {
         NavigationStack {
@@ -70,32 +68,14 @@ struct AutoImportGuideView: View {
     private var shortcutCard: some View {
         card(icon: "bolt.fill",
              title: "短信自动导入（快捷指令）",
-             body: "iOS 不允许 App 直接读短信收件箱，但快捷指令自动化可以：取件短信一到，自动把短信送进本 App 解析入库。设置一次即可：") {
+             body: "iOS 不允许 App 直接读短信收件箱，但快捷指令自动化可以：取件短信一到，自动把短信交给本 App 的「导入取件码」动作在后台解析入库，不打开 App，锁屏时也能导入。设置一次即可：") {
             VStack(alignment: .leading, spacing: 8) {
                 step(1, "打开「快捷指令」App → 自动化 → 右上角 + → 信息")
                 step(2, "信息包含填「取件码」，选「立即运行」，关掉「运行时通知」")
-                step(3, "添加操作「URL 编码」，输入选「快捷指令输入」")
-                step(4, "添加操作「文本」，内容填下面的链接模板，后面接上一步的编码结果")
-                step(5, "添加操作「打开 URL」，选上一步的文本。完成")
+                step(3, "添加操作，搜索「导入取件码」，选取件通的「导入取件码」动作")
+                step(4, "动作的「短信文本」选「快捷指令输入」。完成，不用 URL 编码")
             }
-            HStack(spacing: 10) {
-                Text(urlTemplate + "［编码后的短信］")
-                    .font(.system(.caption, design: .monospaced))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer()
-                Button {
-                    UIPasteboard.general.string = urlTemplate
-                    copiedTemplate = true
-                    feedbackTrigger += 1
-                } label: {
-                    Label(copiedTemplate ? "已复制" : "复制模板",
-                          systemImage: copiedTemplate ? "checkmark" : "doc.on.doc")
-                        .font(.caption.weight(.medium))
-                }
-                .glassButton(tint: AppPalette.accent)
-            }
-            Text("注意：自动化运行时会切到本 App 显示导入结果，这是 iOS 的限制；不想被打扰时可只用上面的复制识别。")
+            Text("已经配过旧版（URL 编码 → 文本 → 打开 URL）的：把那三步删掉，换成上面第 3、4 步即可。旧链接方式仍保留备用，但锁屏时系统不允许打开 App，会报「iPhone 已锁定」，建议换成新动作。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Button {
@@ -114,7 +94,7 @@ struct AutoImportGuideView: View {
     private var shareCard: some View {
         card(icon: "square.and.arrow.up",
              title: "分享导入",
-             body: "也可以建一个普通快捷指令：接收「文本」输入 → URL 编码 → 打开同样的链接模板。在短信里长按分享，选这个快捷指令即可导入。") {
+             body: "也可以建一个普通快捷指令：接收「文本」输入 → 添加「导入取件码」动作，短信文本选「快捷指令输入」。在短信里长按分享，选这个快捷指令即可后台导入。") {
             EmptyView()
         }
     }

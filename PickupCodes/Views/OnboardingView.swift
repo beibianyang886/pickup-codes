@@ -23,19 +23,17 @@ private let onboardSteps: [OnboardStep] = [
                 detail: "点「信息」包含，填入关键词，如「取件码」「驿站」「快递柜」，任一命中即触发；运行方式选「立即运行」，并关掉「运行时通知」，避免每次弹通知。"),
     OnboardStep(id: 3, title: "第 3 步 · 确认信息变量",
                 detail: "确认条件为「信息 包含 信息关键词」，变量选「信息」（整条短信内容），不要选发件人。"),
-    OnboardStep(id: 4, title: "第 4 步 · 添加 URL 编码",
-                detail: "点「添加操作」搜索「URL 编码」，输入选「快捷指令输入」（即收到的短信），把短信编码成链接可用的文本。"),
-    OnboardStep(id: 5, title: "第 5 步 · 拼链接并打开",
-                detail: "添加「文本」操作，填入链接模板 pickupcodes://import?text= 后面接上一步「URL 编码后的文本」；再添加「打开 URL」选这个文本。保存完成，之后取件短信会自动导入取件通。"),
+    OnboardStep(id: 4, title: "第 4 步 · 添加「导入取件码」动作",
+                detail: "点「添加操作」，搜索「导入取件码」，选择取件通的「导入取件码」动作。这个动作在后台解析入库，不打开 App，锁屏时也能自动导入。"),
+    OnboardStep(id: 5, title: "第 5 步 · 传入短信并保存",
+                detail: "点动作里的「短信文本」，选「快捷指令输入」（即收到的整条短信），保存完成。不用 URL 编码、不用打开链接；之后取件短信一到就会自动导入取件通，锁屏也不受影响。已经配过旧版的，把「URL 编码、文本、打开 URL」三步删掉换成这两步即可。"),
 ]
 
 struct OnboardingView: View {
     /// 完成/跳过时回调（由呈现方关闭并标记已看）
     var onFinish: () -> Void
     @State private var page = 0
-    @State private var copied = false
     private let totalPages = onboardSteps.count + 1 // 5 步 + 图片教程页
-    private let urlTemplate = "pickupcodes://import?text="
 
     var body: some View {
         ZStack {
@@ -120,9 +118,6 @@ struct OnboardingView: View {
                     .foregroundStyle(.secondary)
                     .lineSpacing(4)
                 stepImage(step)
-                if step.id == 5 {
-                    copyTemplateRow
-                }
                 if step.id == 1 {
                     Text("配置一次即可：以后取件短信一到，取件码会自动出现在取件通里。不想现在配，点右上角「跳过」，之后自行配置。")
                         .font(.subheadline)
@@ -153,9 +148,6 @@ struct OnboardingView: View {
                             .foregroundStyle(.secondary)
                             .lineSpacing(4)
                         stepImage(step)
-                        if step.id == 5 {
-                            copyTemplateRow
-                        }
                     }
                 }
             }
@@ -163,38 +155,41 @@ struct OnboardingView: View {
         }
     }
 
+    @ViewBuilder
     private func stepImage(_ step: OnboardStep) -> some View {
-        Image(step.image)
-            .resizable()
-            .scaledToFit()
-            .frame(maxWidth: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-            )
-            .accessibilityLabel(step.title)
-    }
-
-    private var copyTemplateRow: some View {
-        HStack(spacing: 10) {
-            Text(urlTemplate + "［编码后的短信］")
-                .font(.system(.caption, design: .monospaced))
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer()
-            Button {
-                UIPasteboard.general.string = urlTemplate
-                copied = true
-            } label: {
-                Label(copied ? "已复制" : "复制链接模板",
-                      systemImage: copied ? "checkmark" : "doc.on.doc")
-                    .font(.caption.weight(.medium))
+        if step.id >= 4 {
+            // 第 4、5 步已改为「导入取件码」后台动作，旧截图（URL 编码/打开 URL）
+            // 不再适用，用动作示意卡代替，避免照着旧图配错。
+            VStack(spacing: 10) {
+                Image(systemName: "qrcode")
+                    .font(.system(size: 40))
+                    .foregroundStyle(AppPalette.accent)
+                Text("导入取件码")
+                    .font(.headline)
+                Text(step.id == 4
+                     ? "在「添加操作」里搜索并选择取件通的这个动作"
+                     : "短信文本选「快捷指令输入」，保存即可")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
-            .glassButton(tint: AppPalette.accent)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 28)
+            .padding(.horizontal, 16)
+            .glassCard(cornerRadius: 18)
+            .accessibilityLabel(step.title)
+        } else {
+            Image(step.image)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                )
+                .accessibilityLabel(step.title)
         }
-        .padding(12)
-        .glassCard(cornerRadius: 16)
     }
 
     private func finish() {

@@ -1,5 +1,6 @@
 import ActivityKit
 import Foundation
+import UIKit
 import UserNotifications
 import WidgetKit
 
@@ -57,6 +58,17 @@ enum ReminderService {
             guard !Task.isCancelled else { return }
             await syncNotifications(codes: codes)
         }
+    }
+
+    /// 同步并等灵动岛 / 超时提醒两条链都跑完。
+    /// 快捷指令后台导入（锁屏）用：动作返回后进程可能立刻被挂起，
+    /// 必须等同步完成再返回；小组件快照在 sync 内已同步写完。
+    /// 注：锁屏后台无法新启动 Live Activity（系统限制），
+    /// 已有活动可更新；新活动会在下次打开 App 时启动。
+    static func syncAndWait(codes: [PickupCode]) async {
+        sync(codes: codes)
+        await activityTask?.value
+        await notificationTask?.value
     }
 
     // MARK: - 灵动岛 Live Activity
@@ -132,7 +144,9 @@ enum ReminderService {
 
     private static func syncNotifications(codes: [PickupCode]) async {
         let center = UNUserNotificationCenter.current()
-        if isEnabled {
+        // 只在前台请求通知授权：锁屏后台导入时不弹、也不等授权结果，
+        // 授权留到下次打开 App 时再请求。
+        if isEnabled && UIApplication.shared.applicationState == .active {
             let settings = await center.notificationSettings()
             if !Task.isCancelled && settings.authorizationStatus == .notDetermined {
                 _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])

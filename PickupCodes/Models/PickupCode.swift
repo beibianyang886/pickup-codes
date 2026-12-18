@@ -50,6 +50,10 @@ extension PickupPlatform {
 /// 读不到（表结构不符/文件损坏）则从空列表开始，用户可用关于页
 /// 备份导入兜底。迁移失败时不写空文件，避免把可重试状态盖掉。
 final class PickupStore: ObservableObject {
+    /// 全 App 共用一份：界面与快捷指令后台导入（App Intent）写同一实例，
+    /// 后台入库后界面打开即是最新数据，不会出现两份内存副本互相覆盖。
+    static let shared = PickupStore()
+
     @Published private(set) var codes: [PickupCode] = [] {
         didSet { revision &+= 1 }
     }
@@ -69,8 +73,20 @@ final class PickupStore: ObservableObject {
                                                        isDirectory: true)
         try? FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true)
+        // 数据保护设为「首次解锁后可读写」：重启后解锁过一次，
+        // 之后锁屏时快捷指令后台导入仍能读写；未首次解锁前
+        // 文件仍受设备加密保护。这也是 iOS App 数据的默认级别，
+        // 这里显式固定，避免签名/系统默认值变化导致锁屏写入失败。
+        try? FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: directory.path)
         fileURL = directory.appendingPathComponent("codes.json")
         load()
+        if FileManager.default.fileExists(atPath: fileURL.path) {
+            try? FileManager.default.setAttributes(
+                [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                ofItemAtPath: fileURL.path)
+        }
     }
 
     // MARK: - 查询
@@ -159,19 +175,45 @@ final class PickupStore: ObservableObject {
             }
         }
         let snapshot = codes
-        let url = fileURL
         saveQueue.async {
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
             do {
-                let data = try encoder.encode(snapshot)
-                try data.write(to: url, options: [.atomic])
+                try self.writeToDisk(snapshot)
             } catch {
                 DispatchQueue.main.async { [weak self] in
                     self?.storageWarning = "取件码未能保存，请检查设备存储空间后重试。"
                 }
             }
         }
+    }
+
+    /// 同步等落盘完成（快捷指令后台导入用：返回结果前确保已写盘，
+    /// 进程随后被系统挂起也不会丢数据）。返回是否保存成功。
+    @discardableResult
+    func flushSave() -> Bool {
+        // 读取失败且原文件还没保留成功时，绝不覆盖原文件。
+        guard !mustPreserveOriginal else { return false }
+        let snapshot = codes
+        var succeeded = true
+        saveQueue.sync {
+            do {
+                try writeToDisk(snapshot)
+            } catch {
+                succeeded = false
+            }
+        }
+        if !succeeded {
+            storageWarning = "取件码未能保存，请检查设备存储空间后重试。"
+        }
+        return succeeded
+    }
+
+    private func writeToDisk(_ snapshot: [PickupCode]) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(snapshot)
+        // 原子写 + 首次解锁后可读写，保证锁屏后台导入能落盘。
+        try data.write(to: fileURL,
+                       options: [.atomic, .completeUntilFirstUserAuthentication])
     }
 
     private func load() {

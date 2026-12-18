@@ -3,7 +3,8 @@ import UIKit
 
 @main
 struct PickupCodesApp: App {
-    @StateObject private var store = PickupStore()
+    // 与快捷指令后台导入共用同一 Store 实例
+    @StateObject private var store = PickupStore.shared
 
     init() {
         // 去掉导航栏默认分割线（shadow），顶部改用渐变透明边缘：

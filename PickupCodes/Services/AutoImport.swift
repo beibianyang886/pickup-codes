@@ -2,11 +2,12 @@ import CryptoKit
 import Foundation
 import UIKit
 
-/// 自动识别导入：剪贴板检测去重 + URL scheme 导入。
+/// 自动识别导入：剪贴板检测去重 + 快捷指令后台导入 + URL scheme 导入。
 ///
 /// iOS 限制说明：
 /// - App 不能直接读短信收件箱；自动识别靠「复制短信 -> 打开 App」剪贴板识别，
-///   以及快捷指令自动化把短信文本经 `pickupcodes://import?text=...` 送进来。
+///   以及快捷指令自动化把短信文本送进来：首选 App Intent「导入取件码」
+///   后台入库（锁屏可用），`pickupcodes://import?text=...` 作备用（需解锁）。
 /// - 剪贴板：用 `changeCount` 门控，内容没变绝不重复读；
 ///   读之前先 `detectPatterns` 预检（不触发系统粘贴提示），
 ///   纯链接类内容直接跳过，减少「允许粘贴」弹窗打扰；
@@ -126,6 +127,33 @@ enum AutoImport {
         }
         store.insert(contentsOf: newItems)
         return newItems.count
+    }
+
+    // MARK: - 后台导入（App Intent，锁屏可用）
+
+    /// 快捷指令「导入取件码」动作的后台入库：
+    /// 与 URL scheme / 剪贴板导入共用同一解析器、去重与分组规则，
+    /// 原始短信逐条保存。入库后等落盘完成，再同步小组件快照、
+    /// 灵动岛与超时提醒，最后才返回，避免进程被系统挂起时丢同步。
+    /// 返回给快捷指令显示的结果文案。
+    @MainActor
+    static func importInBackground(text: String) async -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "未识别到取件码" }
+        let parsed = await Task.detached(priority: .userInitiated) {
+            PickupCodeParser.parseAll(text)
+        }.value
+        guard !parsed.isEmpty else { return "未识别到取件码" }
+        let store = PickupStore.shared
+        let inserted = insert(parsed, rawText: text, into: store)
+        markImported(fingerprint: fingerprint(of: text))
+        guard store.flushSave() else {
+            return "识别到取件码，但保存失败，请解锁后打开取件通重试"
+        }
+        await ReminderService.syncAndWait(codes: store.codes)
+        return inserted > 0
+            ? "已导入 \(inserted) 个取件码"
+            : "识别到的取件码都已在列表中，未重复导入"
     }
 
     // MARK: - URL scheme 导入

@@ -161,7 +161,7 @@ struct PickupCodeListView: View {
             .toolbar {
                 // 右上角只有一个「…」菜单按钮，玻璃圆与 morph
                 // 展开全部交给 iOS 26 系统工具栏。
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .primaryAction) {
                     actionsMenu(results)
                 }
             }

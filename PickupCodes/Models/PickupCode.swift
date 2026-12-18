@@ -192,7 +192,7 @@ final class PickupStore: ObservableObject {
             encoder.dateEncodingStrategy = .iso8601
             do {
                 let data = try encoder.encode(snapshot)
-                try data.write(to: url, options: [.atomic, .completeUntilFirstUserAuthentication])
+                try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                 DispatchQueue.main.async { [weak self] in
                     self?.persistedRevision = targetRevision
                     onSaved?()
@@ -227,7 +227,7 @@ final class PickupStore: ObservableObject {
         try FileManager.default.copyItem(at: fileURL, to: copy)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(records).write(to: fileURL, options: [.atomic, .completeUntilFirstUserAuthentication])
+        try encoder.encode(records).write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         load()
     }
 

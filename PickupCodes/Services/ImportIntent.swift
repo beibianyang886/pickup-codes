@@ -15,7 +15,7 @@ struct ImportPickupCodesIntent: AppIntent {
     static var openAppWhenRun: Bool = false
 
     @Parameter(title: "短信文本",
-               description: "要解析的短信全文，一般选「快捷指令输入」。")
+               description: "要解析的短信全文，一般选「输入快捷指令的信息」。")
     var text: String
 
     static var parameterSummary: some ParameterSummary {

@@ -604,6 +604,36 @@ struct AboutView: View {
 
             Divider()
 
+            Button {
+                if let url = URL(string: "http://www.coolapk.com/u/23088234") {
+                    openURL(url)
+                }
+            } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "person.crop.circle")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(AppPalette.accent)
+                        .frame(width: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("酷安")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(AppPalette.accent)
+                        Text("coolapk.com/u/23088234")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text("点击跳转")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableScaleButtonStyle())
+
+            Divider()
+
             Text("感谢每一位支持取件通的用户 ❤️")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)

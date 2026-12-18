@@ -13,6 +13,8 @@ struct PickupCodeDetailView: View {
     }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage(ReminderService.enabledKey) private var reminders = true
+    @State private var editing = false
     @State private var confirmDelete = false
     @State private var copied = false
     @State private var appeared = false
@@ -26,6 +28,7 @@ struct PickupCodeDetailView: View {
                 VStack(spacing: 24) {
                     codeCard
                     actionButtons
+                    if !item.isPickedUp && reminders { snoozeButton }
                     infoCard
                     deleteButton
                 }
@@ -34,10 +37,16 @@ struct PickupCodeDetailView: View {
             .scrollEdgeFade()
         }
         .navigationTitle("取件码详情")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("编辑") { editing = true }
+            }
+        }
+        .sheet(isPresented: $editing) { AddPickupCodeView(editing: item) }
         .navigationBarTitleDisplayMode(.inline)
         .sensoryFeedbackCompat(.success, trigger: copyFeedback)
         .sensoryFeedbackCompat(.impactMedium, trigger: actionFeedback)
-        .confirmationDialog("删除取件码 \(item.code)？", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .confirmationDialog("将 \(item.code) 移入最近删除？", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("删除", role: .destructive) {
                 store.delete(id: item.uuid)
                 dismiss()
@@ -142,6 +151,27 @@ struct PickupCodeDetailView: View {
         .offset(y: appeared ? 0 : 20)
         .animation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.8).delay(0.08),
                    value: appeared)
+    }
+
+    private var snoozeButton: some View {
+        Menu {
+            ForEach([30, 60, 180], id: \.self) { minutes in
+                Button("\(minutes) 分钟后提醒") {
+                    store.update(id: item.uuid) {
+                        $0.snoozedUntil = Date().addingTimeInterval(Double(minutes * 60))
+                    }
+                }
+            }
+            Button("取消稍后提醒", role: .destructive) {
+                store.update(id: item.uuid) { $0.snoozedUntil = nil }
+            }
+        } label: {
+            if let date = item.snoozedUntil, date > Date() {
+                Label("已设提醒 \(date.formatted(date: .abbreviated, time: .shortened))", systemImage: "bell.badge")
+            } else {
+                Label("稍后提醒", systemImage: "bell")
+            }
+        }
     }
 
     private var infoCard: some View {

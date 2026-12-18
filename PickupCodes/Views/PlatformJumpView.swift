@@ -73,11 +73,15 @@ struct PlatformJumpView: View {
             ForEach(Array(PlatformJump.targets.enumerated()), id: \.element.id) { index, target in
                 PlatformIconCell(target: target, index: index) {
                     jumpFeedback += 1
-                    let openedApp = PlatformJump.open(target)
-                    withAnimation(.pickupSpring) {
-                        lastJumpMessage = openedApp
-                            ? "已打开\(target.name)"
-                            : "没检测到对应 App，已打开网页版"
+                    Task {
+                        let destination = await PlatformJump.open(target)
+                        withAnimation(.pickupSpring) {
+                            switch destination {
+                            case .app: lastJumpMessage = "已打开\(target.name)"
+                            case .web: lastJumpMessage = "已打开\(target.name)网页版"
+                            case .failed: lastJumpMessage = "无法打开\(target.name)，请稍后再试"
+                            }
+                        }
                     }
                 }
             }

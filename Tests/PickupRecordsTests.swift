@@ -42,12 +42,31 @@ enum PickupRecordsTests {
         check("全部已取结束活动", PendingSummary([done]) == nil)
         let plan = PickupReminder.plan(items, now: now, limit: 64)
         check("跳过过期档位和已取", plan.map(\.hours) == [24, 24, 48, 48, 48])
+        var firstDay = sms
+        var secondDay = west
+        firstDay.uuid = UUID(uuidString: "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF")!
+        secondDay.uuid = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+        check("同时到期按档位排序", PickupReminder.plan([secondDay, firstDay], now: now, limit: 1).first?.hours == 24)
         check("档位唯一", Set(plan.map(\.id)).count == plan.count)
         check("只排未来提醒", plan.allSatisfy { $0.date > now })
         check("容量不足优先最近", PickupReminder.plan(items, now: now, limit: 1).first?.item == east)
         check("零容量", PickupReminder.plan(items, now: now, limit: 0).isEmpty)
         check("恢复待取不补发旧提醒", PickupReminder.plan([other], now: now, limit: 64).isEmpty)
 
+        check("最近四件顺序", summary?.recent.map(\.uuid) == [sms, east, west, other].map(\.uuid))
+        let bulk = (0..<40).map { PickupCode(code: String(1000 + $0), station: "东门", createdAt: now - Double($0)) }
+        let merged = PickupReminder.plan(bulk, now: now, limit: 64, merge: true)
+        check("40 件两次提醒均覆盖", merged.map(\.count) == [40, 40])
+        check("同站按最晚时间通知", merged.first?.date == now + 24 * hour)
+        var snoozed = east
+        snoozed.snoozedUntil = now + hour
+        let extra = PickupReminder.plan([snoozed], now: now, limit: 64)
+        check("稍后提醒", extra.first?.date == snoozed.snoozedUntil && extra.count == 3)
+        snoozed.isPickedUp = true
+        check("已取取消稍后提醒", PickupReminder.plan([snoozed], now: now, limit: 64).isEmpty)
+        let timed = PickupReminder.plan([east], now: now, limit: 64, minuteOfDay: 18 * 60)
+        check("下班提醒", timed.count == 2 && timed.allSatisfy { Calendar.current.component(.hour, from:$0.date) == 18 })
+        check("不早于原档位", timed[0].date >= east.createdAt + 24 * hour)
         let data = BackupService.exportData(codes: items)!
         var backup = BackupService.decode(data)!
         let restored = BackupService.newRecords(from: backup, existing: [])
@@ -71,6 +90,20 @@ enum PickupRecordsTests {
         backup.app = "其他应用"
         check("不导入其他应用文件", BackupService.decode(try encoder.encode(backup)) == nil)
         check("无效 JSON", BackupService.decode(Data("not JSON".utf8)) == nil)
+        var archive = PickupArchive(items)
+        archive.move([east.uuid, done.uuid], toTrash: true, now: now)
+        let saved = try JSONEncoder().encode(archive.active + archive.deleted)
+        archive = PickupArchive(try JSONDecoder().decode([PickupCode].self, from: saved), now: now)
+        check("重载回收站", archive.deleted.count == 2 && archive.active.count == 3)
+        archive.move([done.uuid], toTrash: false, now: now)
+        check("恢复保留原取件状态", archive.active.last == done)
+        check("30 天后从回收站移除", PickupArchive(archive.deleted, now: now + 31 * 86400).deleted.isEmpty)
+        let twins = [PickupCode(code: "9999", createdAt: now), PickupCode(code: "9999", createdAt: now + 0.1)]
+        let twinBackup = BackupService.decode(BackupService.exportData(codes: twins)!)!
+        check("同秒不同 UUID 完整恢复", BackupService.newRecords(from: twinBackup, existing: []).count == 2)
+        check("保留冲突", BackupService.newRecords(from: twinBackup, existing: [twins[0]], keepConflicts: true).count == 1)
+        let redacted = BackupService.decode(BackupService.exportData(codes: [east], includeRawText: false)!)!
+        check("导出不含短信", redacted.items.first?.rawText == "")
         print("\(checks) 项列表、提醒、实时活动与备份检查通过")
     }
 }

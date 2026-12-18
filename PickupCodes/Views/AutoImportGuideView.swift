@@ -10,6 +10,7 @@ import UIKit
 /// 但它要把 App 拉到前台，锁屏时会被系统拒绝。
 struct AutoImportGuideView: View {
     @EnvironmentObject private var store: PickupStore
+    @State private var review: ImportBatch?
     @State private var recognizing = false
 
     @State private var clipboardMessage = ""
@@ -33,6 +34,12 @@ struct AutoImportGuideView: View {
             }
             .navigationTitle("自动识别")
             .sensoryFeedbackCompat(.success, trigger: feedbackTrigger)
+            .sheet(item: $review) { batch in
+                ImportReviewView(batch: batch) { count in
+                    clipboardMessage = "已导入 \(count) 个取件码"
+                    feedbackTrigger += 1
+                }
+            }
             .fullScreenCover(isPresented: $showingOnboarding) {
                 OnboardingView { showingOnboarding = false }
             }
@@ -156,19 +163,14 @@ struct AutoImportGuideView: View {
         recognizing = true
         Task { @MainActor in
             defer { recognizing = false }
-            let (parsed, fingerprint) = await Task.detached(priority: .userInitiated) {
-                (PickupCodeParser.parseAll(text), AutoImport.fingerprint(of: text))
+            let parsed = await Task.detached(priority: .userInitiated) {
+                PickupCodeParser.parseAll(text)
             }.value
             guard !parsed.isEmpty else {
                 clipboardMessage = "剪贴板内容里没识别到取件码"
                 return
             }
-            let inserted = AutoImport.insert(parsed, rawText: text, into: store)
-            AutoImport.markImported(fingerprint: fingerprint)
-            if inserted > 0 { feedbackTrigger += 1 }
-            clipboardMessage = inserted > 0
-                ? "已导入 \(inserted) 个取件码"
-                : "识别到的取件码都已在列表中"
+            review = ImportBatch(items: parsed, source: text)
         }
     }
 }

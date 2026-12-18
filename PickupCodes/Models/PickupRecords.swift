@@ -23,6 +23,9 @@ struct PickupCode: Codable, Identifiable, Equatable, Hashable {
     var note: String
     /// 原始短信全文（解析添加时保留，方便核对）
     var rawText: String
+    /// nil 为正常记录，旧版 JSON 自动兼容。
+    var deletedAt: Date?
+    var snoozedUntil: Date?
 
     var platform: PickupPlatform {
         get { PickupPlatform(rawValue: platformRaw) ?? .other }
@@ -64,10 +67,42 @@ struct PickupCode: Codable, Identifiable, Equatable, Hashable {
         isPickedUp = try c.decodeIfPresent(Bool.self, forKey: .isPickedUp) ?? false
         pickedUpAt = try c.decodeIfPresent(Date.self, forKey: .pickedUpAt)
         note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+        snoozedUntil = try c.decodeIfPresent(Date.self, forKey: .snoozedUntil)
+        deletedAt = try c.decodeIfPresent(Date.self, forKey: .deletedAt)
         rawText = try c.decodeIfPresent(String.self, forKey: .rawText) ?? ""
     }
 }
 
+
+/// 现有 codes.json 数组同时保存正常与最近删除的记录，一次原子写完成移动。
+struct PickupArchive {
+    var active: [PickupCode]
+    var deleted: [PickupCode]
+
+    init(_ items: [PickupCode], now: Date = Date()) {
+        var seen = Set<UUID>()
+        let unique = items.filter { seen.insert($0.uuid).inserted }
+        active = unique.filter { $0.deletedAt == nil }.sorted { $0.createdAt > $1.createdAt }
+        deleted = unique.filter { ($0.deletedAt ?? .distantPast) > now.addingTimeInterval(-30 * 86400) }
+            .sorted { ($0.deletedAt ?? .distantPast) > ($1.deletedAt ?? .distantPast) }
+    }
+
+    mutating func move(_ ids: Set<UUID>, toTrash: Bool, now: Date = Date()) {
+        let source = toTrash ? active : deleted
+        let moved = source.filter { ids.contains($0.uuid) }.map { record -> PickupCode in
+            var copy = record
+            copy.deletedAt = toTrash ? now : nil
+            return copy
+        }
+        if toTrash {
+            active.removeAll { ids.contains($0.uuid) }
+            deleted.insert(contentsOf: moved, at: 0)
+        } else {
+            deleted.removeAll { ids.contains($0.uuid) }
+            active = (active + moved).sorted { $0.createdAt > $1.createdAt }
+        }
+    }
+}
 
 enum StatusFilter: String, CaseIterable {
     case all = "全部"
@@ -100,6 +135,7 @@ struct PickupResults {
             if status == .pending && item.isPickedUp || status == .done && !item.isPickedUp { continue }
             if let platform, item.platform != platform { continue }
             if !term.isEmpty {
+                if Task.isCancelled { break }
                 let matches = [item.code, item.station, item.carrier, item.platformRaw, item.note]
                     .contains { $0.range(of: term, options: [.caseInsensitive, .widthInsensitive]) != nil }
                 guard matches else { continue }
@@ -160,20 +196,63 @@ struct PickupReminder {
     let item: PickupCode
     let hours: Int
     let date: Date
+    var count = 1
+    var mixedStations = false
     static let prefix = "pickup-timeout-"
     var id: String { Self.prefix + item.uuid.uuidString + "-\(hours)h" }
 
     /// iOS 有待处理通知数量限制，先安排最近到期的档位。
-    static func plan(_ items: [PickupCode], now: Date, limit: Int) -> [Self] {
+    static func plan(_ items: [PickupCode], now: Date, limit: Int,
+                     minuteOfDay: Int? = nil, merge: Bool = false,
+                     calendar: Calendar = .current) -> [Self] {
         guard limit > 0 else { return [] }
         var scheduled: [Self] = []
         for item in items where !item.isPickedUp {
             for hours in [24, 48] {
-                let date = item.createdAt.addingTimeInterval(TimeInterval(hours * 3600))
-                if date > now { scheduled.append(Self(item: item, hours: hours, date: date)) }
+                var date = item.createdAt.addingTimeInterval(TimeInterval(hours * 3600))
+                if let minuteOfDay, (0..<1440).contains(minuteOfDay) {
+                    let clock = DateComponents(hour: minuteOfDay / 60, minute: minuteOfDay % 60, second: 0)
+                    date = calendar.nextDate(after: date.addingTimeInterval(-1), matching: clock,
+                                             matchingPolicy: .nextTime) ?? date
+                }
+                if date > now && date > (item.snoozedUntil ?? .distantPast) {
+                    scheduled.append(Self(item: item, hours: hours, date: date))
+                }
+            }
+            if let date = item.snoozedUntil, date > now {
+                scheduled.append(Self(item: item, hours: 0, date: date))
             }
         }
-        scheduled.sort { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date }
-        return Array(scheduled.prefix(limit))
+        scheduled.sort {
+            if $0.date != $1.date { return $0.date < $1.date }
+            if $0.hours != $1.hours { return $0.hours < $1.hours }
+            return $0.id < $1.id
+        }
+        guard merge else { return Array(scheduled.prefix(limit)) }
+        // 同站同档位在 15 分钟内合并。名额不足时同一时间段跨站合并，不提前发送。
+        func combined(_ input: [Self], acrossStations: Bool) -> [Self] {
+            var result: [Self] = []
+            var positions: [String: Int] = [:]
+            for reminder in input {
+                let station = reminder.item.station
+                let key = "\(reminder.hours)|" + (acrossStations ? "*" : station)
+                guard reminder.hours != 0, acrossStations || !station.isEmpty else {
+                    result.append(reminder)
+                    continue
+                }
+                if let index = positions[key],
+                   result[index].date.timeIntervalSince(reminder.date) <= 900 {
+                    result[index].count += reminder.count
+                    result[index].mixedStations = result[index].mixedStations || station != result[index].item.station
+                } else {
+                    positions[key] = result.count
+                    result.append(reminder)
+                }
+            }
+            return result
+        }
+        var grouped = combined(scheduled.reversed(), acrossStations: false)
+        if grouped.count > limit { grouped = combined(grouped, acrossStations: true) }
+        return Array(grouped.reversed().prefix(limit))
     }
 }

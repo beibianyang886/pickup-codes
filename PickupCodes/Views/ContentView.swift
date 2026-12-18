@@ -10,6 +10,7 @@ struct ContentView: View {
 
     @State private var selection = 0
     @State private var importToast = ""
+    @State private var importReview: ImportBatch?
     @State private var importFeedback = 0
     /// 开屏只在冷启动播一次：状态挂在根视图上，
     /// 切后台再回来根视图不重建，不会重播。
@@ -20,6 +21,14 @@ struct ContentView: View {
     @State private var showingOnboarding = false
 
     var body: some View {
+        if store.needsRecovery {
+            RecoveryView()
+        } else {
+            mainTabs
+        }
+    }
+
+    private var mainTabs: some View {
         // iOS 26 上系统 Tab 栏自动采用液态玻璃悬浮样式；
         // 低版本为常规 Tab 栏。切换带弹性动画与轻触感。
         TabView(selection: $selection) {
@@ -59,6 +68,12 @@ struct ContentView: View {
         .sensoryFeedbackCompat(.selection, trigger: selection)
         .sensoryFeedbackCompat(.success, trigger: importFeedback)
         // 快捷指令自动化经 pickupcodes://import?text=... 送入短信，自动解析入库
+        .sheet(item: $importReview) { batch in
+            ImportReviewView(batch: batch) { count in
+                importFeedback += 1
+                showToast("已导入 \(count) 个取件码")
+            }
+        }
         .onOpenURL { url in
             Task { await handleImportURL(url) }
         }
@@ -111,16 +126,17 @@ struct ContentView: View {
             if !Onboarding.hasSeen { showingOnboarding = true }
         }
         // 数据变化统一同步：超时提醒重排 + 小组件快照 + 灵动岛。
-        .onChangeCompat(of: store.revision) { _ in
-            ReminderService.sync(codes: codes)
+        .onChangeCompat(of: store.persistedRevision) { _ in
+            if store.readyToSync { ReminderService.sync(codes: codes) }
         }
         .task {
-            ReminderService.sync(codes: codes)
+            if store.readyToSync { ReminderService.sync(codes: codes) }
         }
         // 回前台重新核对灵动岛和提醒，即使没有增删取件码。
         .onChangeCompat(of: scenePhase) { phase in
             if phase == .active {
-                ReminderService.sync(codes: codes)
+                store.expireTrash()
+                if store.readyToSync { ReminderService.sync(codes: codes) }
             }
         }
     }
@@ -154,14 +170,16 @@ struct ContentView: View {
             showToast("没识别到取件码")
             return
         }
-        let inserted = AutoImport.insert(result.parsed, rawText: result.rawText,
-                                         into: store)
-        if !result.rawText.isEmpty {
-            AutoImport.markImported(
-                fingerprint: AutoImport.fingerprint(of: result.rawText))
+        let candidates = AutoImport.reviewCandidates(result.parsed, existing: codes)
+        if AutoImport.newCandidates(candidates, existing: codes).count < candidates.count {
+            importReview = ImportBatch(items: candidates, source: result.rawText)
+            return
         }
-        if inserted > 0 { importFeedback += 1 }
-        showToast(inserted > 0 ? "已导入 \(inserted) 个取件码" : "取件码已在列表中")
+        let inserted = AutoImport.insert(candidates, rawText: result.rawText, into: store) { count in
+            importFeedback += 1
+            showToast("已导入 \(count) 个取件码")
+        }
+        if inserted == 0 { showToast("取件码已在列表中") }
     }
 
     private func showToast(_ message: String) {

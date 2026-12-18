@@ -23,12 +23,12 @@ enum UpdateCheckResult {
     case upToDate(tag: String)
     /// 私有仓库未登录时 GitHub API 返回 404，属预期情况
     case privateOrNotFound
+    case rateLimited
     case failed
 }
 
 /// 更新检测共享服务：冷启动自动检查（ContentView）与
 /// 关于页手动检查共用同一套逻辑。
-/// 仓库为 Private，未登录请求 API 会 404——
 /// 自动检查时静默不打扰，手动检查时由调用方如实提示。
 enum UpdateChecker {
     static let repoURL = URL(string: "https://github.com/beibianyang886/pickup-codes")!
@@ -65,12 +65,15 @@ enum UpdateChecker {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 404 { return .privateOrNotFound }
+            if status == 403 || status == 429 { return .rateLimited }
             guard status == 200,
                   let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let tag = json["tag_name"] as? String else {
-                return .privateOrNotFound
+                  let tag = json["tag_name"] as? String,
+                  tag.hasPrefix("build-"),
+                  let latestBuild = Int(tag.dropFirst(6)), latestBuild > 0 else {
+                return .failed
             }
-            let latestBuild = Int(tag.replacingOccurrences(of: "build-", with: "")) ?? 0
             guard latestBuild > currentBuild else {
                 return .upToDate(tag: tag)
             }

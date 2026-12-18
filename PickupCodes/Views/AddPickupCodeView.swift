@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import PhotosUI
 
 /// 添加取件码：粘贴短信自动解析 / 手动输入
 struct AddPickupCodeView: View {
@@ -18,69 +19,34 @@ struct AddPickupCodeView: View {
     @State private var candidates: [ParsedPickup] = []
     @State private var isParsing = false
     @State private var isSaving = false
-    @State private var suggestedNote = ""
+    @State private var suggested: ParsedPickup?
+    @State private var photo: PhotosPickerItem?
+    @State private var review: ImportBatch?
+    @State private var fromScreenshot = false
+    @State private var duplicate = false
+    @AppStorage("privacy.saveSMS") private var saveSMS = true
+    let editing: PickupCode?
+
+    init(editing: PickupCode? = nil) {
+        self.editing = editing
+        _code = State(initialValue: editing?.code ?? "")
+        _station = State(initialValue: editing?.station ?? "")
+        _carrier = State(initialValue: editing?.carrier ?? "")
+        _platform = State(initialValue: editing?.platform ?? .other)
+        _note = State(initialValue: editing?.note ?? "")
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("粘贴取件短信自动解析") {
-                    TextEditor(text: $smsText)
-                        .frame(minHeight: 90)
-                    HStack {
-                        Button("从剪贴板粘贴") {
-                            if let text = UIPasteboard.general.string {
-                                smsText = text
-                                parseSMS()
-                            }
-                        }
-                        Spacer()
-                        if isParsing { ProgressView() }
-                        Button("解析") { parseSMS() }
-                            .glassButton(prominent: true, tint: AppPalette.accent)
-                            .disabled(smsText.isEmpty)
-                    }
-                    .disabled(isParsing)
-                    .buttonStyle(.borderless)
-                    if parsedText == smsText && !parseMessage.isEmpty {
-                        Text(parseMessage)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                if parsedText == smsText && candidates.count > 1 {
-                    Section("选择一条填入下方表单") {
-                        ForEach(candidates) { candidate in
-                            Button {
-                                apply(candidate)
-                            } label: {
-                                HStack {
-                                    PlatformIconView(platform: candidate.platform, station: candidate.station, size: 32)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(candidate.code)
-                                            .font(.system(.headline, design: .monospaced))
-                                            .foregroundStyle(.primary)
-                                        Text(candidate.station.isEmpty ? candidate.platform.rawValue : candidate.station)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    if candidate.code == code && candidate.station == station {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .foregroundStyle(AppPalette.accent)
-                                    }
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
+                if editing == nil { inputSection }
                 Section("取件码信息") {
                     TextField("取件码（必填）", text: $code)
                         .font(.system(.body, design: .monospaced))
                         .autocorrectionDisabled()
+                    if code.trimmingCharacters(in: .whitespacesAndNewlines).count > 32 {
+                        Text("取件码最多 32 位，请核对").font(.caption).foregroundStyle(.red)
+                    }
                     TextField("驿站 / 网点 / 快递柜", text: $station)
                     TextField("快递公司", text: $carrier)
                     Picker("平台来源", selection: $platform) {
@@ -91,11 +57,22 @@ struct AddPickupCodeView: View {
                     TextField("备注（可选）", text: $note)
                 }
             }
-            .disabled(isSaving)
+            .disabled(isSaving || isParsing)
             .scrollDismissesKeyboard(.interactively)
             .scrollContentBackground(.hidden)
             .background(AppBackground())
-            .navigationTitle("添加取件码")
+            .navigationTitle(editing == nil ? "添加取件码" : "编辑取件码")
+            .interactiveDismissDisabled(isSaving)
+            .onChangeCompat(of: photo) { picked in
+                guard let picked else { return }
+                recognize(picked)
+            }
+            .sheet(item: $review) { batch in
+                ImportReviewView(batch: batch) { _ in dismiss() }
+            }
+            .confirmationDialog("已有同码同站的待取记录，仍要保存吗？", isPresented: $duplicate, titleVisibility: .visible) {
+                Button("仍然保存") { save(confirmed: true) }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .sensoryFeedbackCompat(.success, trigger: parseFeedback)
             .animation(.pickupSpring, value: parseMessage)
@@ -106,25 +83,99 @@ struct AddPickupCodeView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") { save() }
                         .glassButton(prominent: true, tint: AppPalette.accent)
-                        .disabled(isParsing || isSaving || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(isParsing || isSaving || code.trimmingCharacters(in: .whitespacesAndNewlines).count > 32 || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }
     }
 
-    private func parseSMS() {
-        let source = smsText
+    private var inputSection: some View {
+        Section("短信或截图") {
+            TextEditor(text: Binding(get: { smsText }, set: { replaceSource($0, screenshot: fromScreenshot) }))
+                .frame(minHeight: 84)
+                .disabled(isParsing)
+            HStack {
+                Button("粘贴") {
+                    guard let text = UIPasteboard.general.string else { return }
+                    replaceSource(text, screenshot: false)
+                    parseSMS(text)
+                }
+                Spacer()
+                PhotosPicker(selection: $photo, matching: .images) {
+                    Label("选截图", systemImage: "photo")
+                }
+                Spacer()
+                if isParsing { ProgressView() }
+                Button("解析") { parseSMS(smsText) }
+                    .glassButton(prominent: true)
+                    .disabled(smsText.isEmpty)
+            }
+            .disabled(isParsing)
+            .buttonStyle(.borderless)
+            if !parseMessage.isEmpty {
+                Text(parseMessage).font(.caption).foregroundStyle(.secondary)
+            }
+            if candidates.count > 1 {
+                Button("逐条核对并批量导入（\(candidates.count)）") {
+                    review = ImportBatch(items: candidates, source: fromScreenshot ? "" : smsText)
+                }
+                .buttonStyle(.borderless)
+            }
+        }
+    }
+
+    private func replaceSource(_ value: String, screenshot: Bool) {
+        if let previous = suggested {
+            if code == previous.code { code = "" }
+            if station == previous.station { station = "" }
+            if carrier == previous.carrier { carrier = "" }
+            if platform == previous.platform { platform = .other }
+            if note == previous.note { note = "" }
+        }
+        suggested = nil
+        parsedText = nil
+        parseMessage = ""
+        candidates = []
+        smsText = value
+        fromScreenshot = screenshot
+    }
+
+    private func recognize(_ picked: PhotosPickerItem) {
+        replaceSource("", screenshot: true)
+        isParsing = true
+        Task { @MainActor in
+            defer { photo = nil }
+            do {
+                guard let data = try await picked.loadTransferable(type: Data.self) else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                let text = try await Task.detached(priority: .userInitiated) {
+                    try ScreenshotReader.recognize(data)
+                }.value
+                replaceSource(text, screenshot: true)
+                parseSMS(text)
+            } catch {
+                isParsing = false
+                parseMessage = "读取失败，请换一张清晰截图或手动输入。"
+            }
+        }
+    }
+
+    private func parseSMS(_ source: String) {
         isParsing = true
         Task { @MainActor in
             defer { isParsing = false }
-            let results = await Task.detached(priority: .userInitiated) {
+            var results = await Task.detached(priority: .userInitiated) {
                 PickupCodeParser.parseAll(source)
             }.value
             guard source == smsText else { return }
+            if fromScreenshot {
+                for index in results.indices { results[index].rawText = "" }
+            }
             parsedText = source
             candidates = results
             guard let first = results.first else {
-                parseMessage = "没识别到取件码，请手动填写下面信息"
+                parseMessage = "未识别到取件码，请核对上方文字或手动填写。"
                 return
             }
             apply(first)
@@ -136,21 +187,41 @@ struct AddPickupCodeView: View {
         station = parsed.station
         carrier = parsed.carrier
         platform = parsed.platform
-        if note.isEmpty || note == suggestedNote { note = parsed.note }
-        suggestedNote = parsed.note
+        if note.isEmpty || note == suggested?.note { note = parsed.note }
+        suggested = parsed
         parseFeedback += 1
         parseMessage = candidates.count > 1
-            ? "识别到 \(candidates.count) 个取件码，保存时只添加选中的一条"
+            ? "识别到 \(candidates.count) 个取件码，下方填入第一条，可点批量导入逐条选择"
             : "已填入取件码 \(parsed.code)，请核对后保存"
     }
 
-    private func save() {
+    private func save(confirmed: Bool = false) {
         guard !isSaving else { return }
-        isSaving = true
         let source = smsText
         let cached = parsedText == source ? candidates : nil
         let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedStation = station.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = AutoImport.duplicateKey(code: trimmedCode, station: trimmedStation)
+        if !confirmed && store.codes.contains(where: {
+            !$0.isPickedUp && $0.uuid != editing?.uuid &&
+                AutoImport.duplicateKey(code: $0.code, station: $0.station) == key
+        }) {
+            duplicate = true
+            return
+        }
+        if let editing {
+            store.update(id: editing.uuid) { value in
+                if value.code != trimmedCode { value.rawText = "" }
+                value.code = trimmedCode
+                value.station = trimmedStation
+                value.carrier = carrier
+                value.platform = platform
+                value.note = note
+            }
+            dismiss()
+            return
+        }
+        isSaving = true
         Task { @MainActor in
             let raw = await Task.detached(priority: .userInitiated) {
                 PickupCodeParser.rawText(for: trimmedCode, station: trimmedStation, in: source,
@@ -167,7 +238,7 @@ struct AddPickupCodeView: View {
             carrier: carrier.trimmingCharacters(in: .whitespaces),
             platform: platform,
             note: note.trimmingCharacters(in: .whitespaces),
-            rawText: ownRawText
+            rawText: saveSMS && !fromScreenshot ? ownRawText : ""
         )
         store.insert(item)
         dismiss()

@@ -82,23 +82,22 @@ enum PlatformJump {
         )
     ]
 
-    /// 执行跳转：App scheme -> 备选 scheme -> 网页
-    /// - Returns: 是否成功打开某个 App（false 表示走了网页回退）
-    @discardableResult
-    static func open(_ target: Target) -> Bool {
-        let candidates = [target.appURL, target.fallbackAppURL].compactMap { $0 }
-        for string in candidates {
+    enum Destination { case app, web, failed }
+
+    @MainActor
+    static func open(_ target: Target) async -> Destination {
+        for string in [target.appURL, target.fallbackAppURL].compactMap({ $0 }) {
             if let url = URL(string: string),
-               UIApplication.shared.canOpenURL(url) {
-                UIApplication.shared.open(url)
-                return true
+               UIApplication.shared.canOpenURL(url),
+               await UIApplication.shared.open(url, options: [:]) {
+                return .app
             }
         }
-        // 没装对应 App：打开网页版
-        if let url = URL(string: target.webURL) {
-            UIApplication.shared.open(url)
+        if let url = URL(string: target.webURL),
+           await UIApplication.shared.open(url, options: [:]) {
+            return .web
         }
-        return false
+        return .failed
     }
 
     /// 对应 App 是否已安装（依赖 Info.plist 的 LSApplicationQueriesSchemes）

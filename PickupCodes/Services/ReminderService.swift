@@ -17,6 +17,9 @@ import WidgetKit
 enum ReminderService {
 
     /// 关于页开关（默认开）
+    nonisolated static let mergeKey = "reminder.merge"
+    nonisolated static let clockKey = "reminder.minuteOfDay"
+    nonisolated static let privacyKey = "reminder.private"
     nonisolated static let enabledKey = "reminder.timeoutEnabled"
     static var isEnabled: Bool {
         UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
@@ -34,6 +37,8 @@ enum ReminderService {
             hasher.combine(item.uuid)
             hasher.combine(item.code)
             hasher.combine(item.station)
+            hasher.combine(item.carrier)
+            hasher.combine(item.platformRaw)
             hasher.combine(item.isPickedUp)
             hasher.combine(item.createdAt)
         }
@@ -89,7 +94,7 @@ enum ReminderService {
             }
         }
         guard !Task.isCancelled, let summary, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        let state = PickupActivityAttributes.ContentState(
+        var state = PickupActivityAttributes.ContentState(
             pendingCount: summary.count,
             nearestCode: String(summary.newest.code.prefix(64)),
             nearestStation: String(summary.newest.station.prefix(100)),
@@ -99,6 +104,15 @@ enum ReminderService {
             },
             oldestCreatedAt: summary.oldest,
             hasOverdue: Date() >= summary.deadline)
+        // ActivityKit 的限制按字节计算，组合表情可能由多个码点组成。
+        while ((try? JSONEncoder().encode(state).count) ?? Int.max) > 3800 {
+            if state.items.count > 1 {
+                state.items.removeLast()
+            } else if !state.nearestStation.isEmpty || !state.items.isEmpty {
+                state.items = []
+                state.nearestStation = ""
+            } else { return }
+        }
         let attributes = PickupActivityAttributes()
         // 查询系统当前的活动，启动失败或活动过期后，下次回前台仍可重新尝试。
         if #available(iOS 16.2, *) {
@@ -159,7 +173,12 @@ enum ReminderService {
             .filter { $0.identifier.hasPrefix(PickupReminder.prefix) }
             .map { ($0.identifier, $0) })
         let available = 64 - (requests.count - existing.count)
-        let plan = isEnabled ? PickupReminder.plan(codes, now: Date(), limit: available) : []
+        let defaults = UserDefaults.standard
+        let minute = defaults.object(forKey: clockKey) as? Int
+        let merge = defaults.object(forKey: mergeKey) as? Bool ?? true
+        let privateMode = defaults.bool(forKey: privacyKey)
+        let plan = isEnabled ? PickupReminder.plan(codes, now: Date(), limit: available,
+                                                    minuteOfDay: minute, merge: merge) : []
         let obsolete = Set(existing.keys).subtracting(plan.map(\.id))
         if !obsolete.isEmpty {
             center.removePendingNotificationRequests(withIdentifiers: Array(obsolete))
@@ -169,11 +188,19 @@ enum ReminderService {
             guard !Task.isCancelled else { return }
             let item = reminder.item
             let content = UNMutableNotificationContent()
-            content.title = reminder.hours == 48 ? "取件码已放 2 天，别忘了取" : "取件码已放 1 天，记得去取"
-            var body = "取件码 \(item.code)"
-            if !item.station.isEmpty { body += "，在\(item.station)" }
-            if !item.carrier.isEmpty { body += "（\(item.carrier)）" }
-            content.body = body + (reminder.hours == 48 ? "。放太久可能被退回或收保管费。" : "。")
+            switch reminder.hours {
+            case 0: content.title = "取件提醒"
+            case 48: content.title = "包裹已满 48 小时"
+            default: content.title = "包裹已满 24 小时"
+            }
+            if privateMode || reminder.mixedStations {
+                content.body = "有 \(reminder.count) 件包裹待取，请打开取件通查看。"
+            } else if reminder.count > 1 {
+                content.body = "\(item.station) 有 \(reminder.count) 件包裹待取。"
+            } else {
+                content.body = [item.station, item.carrier, "取件码 \(item.code)"]
+                    .filter { !$0.isEmpty }.joined(separator: " · ")
+            }
             content.sound = .default
             if let previous = existing[reminder.id],
                previous.content.title == content.title, previous.content.body == content.body,

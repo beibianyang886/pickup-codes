@@ -14,6 +14,9 @@ struct AboutView: View {
     private var codes: [PickupCode] { store.codes }
     @AppStorage(ReminderService.enabledKey)
     private var reminderEnabled = true
+    @AppStorage("privacy.exportSMS") private var exportSMS = true
+    @State private var importPreview: BackupService.BackupFile?
+    @State private var confirmLegacy = false
     @State private var exportDocument: BackupDocument?
     @State private var exportCount = 0
     @State private var backupBusy = false
@@ -76,6 +79,20 @@ struct AboutView: View {
             }
             .fullScreenCover(isPresented: $showingOnboarding) {
                 OnboardingView { showingOnboarding = false }
+            }
+            .confirmationDialog("导入 \(importPreview?.items.count ?? 0) 条备份记录",
+                                isPresented: Binding(get: { importPreview != nil }, set: { if !$0 { importPreview = nil } }),
+                                titleVisibility: .visible, presenting: importPreview) { backup in
+                Button("合并去重") { mergeBackup(backup, keepConflicts: false) }
+                Button("保留同码同站的不同记录") { mergeBackup(backup, keepConflicts: true) }
+            } message: { _ in
+                Text("两种方式都不会覆盖已有记录或最近删除的同一 UUID。合并去重还会跳过与已有记录同码、同站、同秒的条目。")
+            }
+            .confirmationDialog("重新检查旧版数据库？", isPresented: $confirmLegacy, titleVisibility: .visible) {
+                Button("合并旧记录") {
+                    let count = store.mergeLegacy()
+                    backupMessage = count > 0 ? "已合并 \(count) 条旧记录" : "未发现可新增的旧记录。"
+                }
             }
             .fileExporter(isPresented: $showingExporter,
                           document: exportDocument,
@@ -236,11 +253,17 @@ struct AboutView: View {
                     .labelsHidden()
                     .tint(AppPalette.accent)
                     .onChangeCompat(of: reminderEnabled) { _ in
-                        ReminderService.sync(codes: codes)
+                        if store.readyToSync { ReminderService.sync(codes: codes) }
                     }
             }
             .padding(.vertical, 14)
 
+            Divider()
+
+            NavigationLink { ReminderSettingsView() } label: {
+                settingsRow(icon: "clock", title: "提醒与隐私", value: "时段、合并与原文")
+            }
+            .buttonStyle(PressableScaleButtonStyle())
             Divider()
 
             HStack(spacing: 14) {
@@ -306,6 +329,16 @@ struct AboutView: View {
 
             .disabled(backupBusy)
 
+            Divider()
+            NavigationLink { RecentlyDeletedView() } label: {
+                settingsRow(icon: "trash", title: "最近删除", value: "\(store.deleted.count) 条")
+            }
+            .buttonStyle(PressableScaleButtonStyle())
+            Divider()
+            Button { confirmLegacy = true } label: {
+                settingsRow(icon: "arrow.clockwise", title: "重试旧版迁移", value: "只读合并")
+            }
+            .buttonStyle(PressableScaleButtonStyle())
             if backupBusy { ProgressView() }
             if !backupMessage.isEmpty {
                 Text(backupMessage)
@@ -362,12 +395,13 @@ struct AboutView: View {
 
     private func prepareExport() {
         let snapshot = codes
+        let includeRaw = exportSMS
         backupBusy = true
         backupMessage = ""
         Task { @MainActor in
             defer { backupBusy = false }
             let data = await Task.detached(priority: .userInitiated) {
-                BackupService.exportData(codes: snapshot)
+                BackupService.exportData(codes: snapshot, includeRawText: includeRaw)
             }.value
             guard let data else {
                 backupMessage = "生成备份失败，请稍后重试。"
@@ -398,8 +432,14 @@ struct AboutView: View {
                 backupMessage = "文件无法读取或备份格式不受支持。"
                 return
             }
-            let items = BackupService.newRecords(from: backup, existing: codes)
-            store.insert(contentsOf: items)
+            importPreview = backup
+        }
+    }
+
+    private func mergeBackup(_ backup: BackupService.BackupFile, keepConflicts: Bool) {
+        let items = BackupService.newRecords(from: backup, existing: store.allRecords, keepConflicts: keepConflicts)
+        guard !items.isEmpty else { backupMessage = "没有可新增的记录。"; return }
+        store.insert(contentsOf: items) {
             backupMessage = "新增 \(items.count) 条，跳过重复或无效记录 \(backup.items.count - items.count) 条。"
         }
     }
@@ -572,10 +612,11 @@ struct AboutView: View {
         case .upToDate(let tag):
             statusMessage = "已是最新版（\(tag)）。"
         case .privateOrNotFound:
-            // 私有仓库未登录返回 404，属预期情况
-            statusMessage = "仓库是私有的，未登录检测不到最新版。点「源码」登录后到 Releases 页查看。"
+            statusMessage = "没有找到公开的发布版本，可点「源码」查看 Releases。"
+        case .rateLimited:
+            statusMessage = "GitHub 暂时限制了访问，请稍后再试。"
         case .failed:
-            statusMessage = "检测失败（网络问题）。仓库是私有的，也可点「源码」登录后到 Releases 页查看。"
+            statusMessage = "无法获取有效版本信息，请稍后重试或点「源码」查看 Releases。"
         }
     }
 }

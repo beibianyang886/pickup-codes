@@ -59,24 +59,29 @@ final class PickupStore: ObservableObject {
     }
     private(set) var revision = 0
     @Published var storageWarning: String?
-    private var mustPreserveOriginal = false
+    @Published private(set) var needsRecovery = false
+    @Published private(set) var deleted: [PickupCode] = []
+    @Published private(set) var persistedRevision = 0
+    var readyToSync: Bool { !needsRecovery && persistedRevision == revision }
+    var allRecords: [PickupCode] { codes + deleted }
 
+    private let support: URL
     private let fileURL: URL
     /// 落盘串行队列：编码+原子写不阻塞主线程（增删/标记瞬间不卡）
     private let saveQueue = DispatchQueue(label: "pickupcodes.store.save")
 
-    init() {
-        let support = FileManager.default.urls(
+    init(support: URL = FileManager.default.urls(
             for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
+            ?? FileManager.default.temporaryDirectory) {
+        self.support = support
         let directory = support.appendingPathComponent("PickupCodes",
                                                        isDirectory: true)
         try? FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true)
         // 数据保护设为「首次解锁后可读写」：重启后解锁过一次，
         // 之后锁屏时快捷指令后台导入仍能读写；未首次解锁前
-        // 文件仍受设备加密保护。这也是 iOS App 数据的默认级别，
-        // 这里显式固定，避免签名/系统默认值变化导致锁屏写入失败。
+        // 文件仍受设备加密保护。显式固定，避免系统默认值变化
+        // 导致锁屏后台写入失败。
         try? FileManager.default.setAttributes(
             [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
             ofItemAtPath: directory.path)
@@ -101,20 +106,34 @@ final class PickupStore: ObservableObject {
         insert(contentsOf: [item])
     }
 
-    func insert(contentsOf items: [PickupCode]) {
-        guard !items.isEmpty else { return }
-        codes = (codes + items).sorted { $0.createdAt > $1.createdAt }
+    func insert(contentsOf items: [PickupCode], onSaved: (() -> Void)? = nil) {
+        guard !items.isEmpty, !needsRecovery else { return }
+        var seen = Set(allRecords.map(\.uuid))
+        let fresh = items.filter { seen.insert($0.uuid).inserted }
+        guard !fresh.isEmpty else { return }
+        codes = (codes + fresh).sorted { $0.createdAt > $1.createdAt }
+        save(onSaved: onSaved)
+    }
+
+    func delete(id: UUID) { delete(ids: [id]) }
+
+    func delete(ids: Set<UUID>) { move(ids, toTrash: true) }
+    func restore(ids: Set<UUID>) { move(ids, toTrash: false) }
+
+    private func move(_ ids: Set<UUID>, toTrash: Bool) {
+        guard !ids.isEmpty, !needsRecovery else { return }
+        var archive = PickupArchive(allRecords)
+        archive.move(ids, toTrash: toTrash)
+        deleted = archive.deleted
+        codes = archive.active
         save()
     }
 
-    func delete(id: UUID) {
-        codes.removeAll { $0.uuid == id }
-        save()
-    }
-
-    func delete(ids: Set<UUID>) {
-        guard !ids.isEmpty else { return }
-        codes.removeAll { ids.contains($0.uuid) }
+    func expireTrash() {
+        guard !needsRecovery else { return }
+        let cutoff = Date().addingTimeInterval(-30 * 86400)
+        guard deleted.contains(where: { ($0.deletedAt ?? .distantPast) <= cutoff }) else { return }
+        deleted.removeAll { ($0.deletedAt ?? .distantPast) <= cutoff }
         save()
     }
 
@@ -128,6 +147,7 @@ final class PickupStore: ObservableObject {
 
     func setPickedUp(id: UUID, pickedUp: Bool) {
         update(id: id) {
+            $0.snoozedUntil = nil
             $0.isPickedUp = pickedUp
             $0.pickedUpAt = pickedUp ? Date() : nil
         }
@@ -146,6 +166,7 @@ final class PickupStore: ObservableObject {
         var changed = false
         for index in updated.indices
         where ids.contains(updated[index].uuid) && !updated[index].isPickedUp {
+            updated[index].snoozedUntil = nil
             updated[index].isPickedUp = true
             updated[index].pickedUpAt = now
             changed = true
@@ -161,23 +182,21 @@ final class PickupStore: ObservableObject {
         save()
     }
 
-    private func save() {
-        // 读取失败时，只有确认已另存原文件才允许写新数据。
-        if mustPreserveOriginal {
-            do {
-                let backup = fileURL.deletingLastPathComponent()
-                    .appendingPathComponent("codes-recovery-\(UUID().uuidString).json")
-                try FileManager.default.copyItem(at: fileURL, to: backup)
-                mustPreserveOriginal = false
-            } catch {
-                storageWarning = "无法保留原文件，本次更改暂未保存。请检查设备存储空间，解锁后重试。"
-                return
-            }
-        }
-        let snapshot = codes
+    private func save(onSaved: (() -> Void)? = nil) {
+        guard !needsRecovery else { return }
+        let snapshot = allRecords
+        let targetRevision = revision
+        let url = fileURL
         saveQueue.async {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
             do {
-                try self.writeToDisk(snapshot)
+                let data = try encoder.encode(snapshot)
+                try data.write(to: url, options: [.atomic, .completeUntilFirstUserAuthentication])
+                DispatchQueue.main.async { [weak self] in
+                    self?.persistedRevision = targetRevision
+                    onSaved?()
+                }
             } catch {
                 DispatchQueue.main.async { [weak self] in
                     self?.storageWarning = "取件码未能保存，请检查设备存储空间后重试。"
@@ -186,34 +205,45 @@ final class PickupStore: ObservableObject {
         }
     }
 
-    /// 同步等落盘完成（快捷指令后台导入用：返回结果前确保已写盘，
-    /// 进程随后被系统挂起也不会丢数据）。返回是否保存成功。
-    @discardableResult
-    func flushSave() -> Bool {
-        // 读取失败且原文件还没保留成功时，绝不覆盖原文件。
-        guard !mustPreserveOriginal else { return false }
-        let snapshot = codes
-        var succeeded = true
-        saveQueue.sync {
-            do {
-                try writeToDisk(snapshot)
-            } catch {
-                succeeded = false
-            }
-        }
-        if !succeeded {
-            storageWarning = "取件码未能保存，请检查设备存储空间后重试。"
-        }
-        return succeeded
+    func retryLoad() {
+        guard needsRecovery else { return }
+        load()
     }
 
-    private func writeToDisk(_ snapshot: [PickupCode]) throws {
+    func originalDataForRecovery() throws -> Data {
+        guard needsRecovery else { throw CocoaError(.fileReadNoPermission) }
+        return try Data(contentsOf: fileURL)
+    }
+
+    /// 只在用户明确选择从有效备份恢复时替换不可读的文件，并先保存原始字节。
+    func recover(from backup: BackupService.BackupFile) throws {
+        guard needsRecovery else { return }
+        let records = BackupService.newRecords(from: backup, existing: [])
+        guard !records.isEmpty, records.count == backup.items.count else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let copy = fileURL.deletingLastPathComponent()
+            .appendingPathComponent("codes-recovery-\(UUID().uuidString).json")
+        try FileManager.default.copyItem(at: fileURL, to: copy)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        let data = try encoder.encode(snapshot)
-        // 原子写 + 首次解锁后可读写，保证锁屏后台导入能落盘。
-        try data.write(to: fileURL,
-                       options: [.atomic, .completeUntilFirstUserAuthentication])
+        try encoder.encode(records).write(to: fileURL, options: [.atomic, .completeUntilFirstUserAuthentication])
+        load()
+    }
+
+    func mergeLegacy() -> Int {
+        guard !needsRecovery, let old = LegacySwiftDataMigration.load(support: support) else { return 0 }
+        let known = allRecords
+        var ids = Set(known.map(\.uuid))
+        let byCode = Dictionary(grouping: known, by: \.code)
+        let fresh = old.filter { record in
+            ids.insert(record.uuid).inserted &&
+            !(byCode[record.code] ?? []).contains {
+                $0.station == record.station && abs($0.createdAt.timeIntervalSince(record.createdAt)) < 1
+            }
+        }
+        insert(contentsOf: fresh)
+        return fresh.count
     }
 
     private func load() {
@@ -222,19 +252,28 @@ final class PickupStore: ObservableObject {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             let decoded = try decoder.decode([PickupCode].self, from: data)
-            codes = decoded.sorted { $0.createdAt > $1.createdAt }
+            guard !decoded.contains(where: { $0.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+                  Set(decoded.map(\.uuid)).count == decoded.count else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let archive = PickupArchive(decoded)
+            codes = archive.active
+            deleted = archive.deleted
+            needsRecovery = false
+            persistedRevision = revision
+            if decoded.count > allRecords.count { save() }
             return
         } catch CocoaError.fileReadNoSuchFile {
             // 只有文件不存在才尝试迁移，避免因读取失败而覆盖已有文件。
         } catch {
-            mustPreserveOriginal = true
-            storageWarning = "无法读取原取件码文件，当前显示空列表。可在关于页导入备份。写入新数据前会先保留原文件。"
+            needsRecovery = true
             return
         }
+        needsRecovery = false
         // 首次启动（或升级自 SwiftData 版）：尝试迁移旧库。
-        if let migrated = LegacySwiftDataMigration.load(),
+        if let migrated = LegacySwiftDataMigration.load(support: support),
            !migrated.isEmpty {
-            codes = migrated.sorted { $0.createdAt > $1.createdAt }
+            codes = PickupArchive(migrated).active
             save()
         }
     }
@@ -246,17 +285,14 @@ final class PickupStore: ObservableObject {
 /// UUID 存 16 字节 BLOB，Date 存 2001 参考时间秒数。
 /// 这里动态探测含 ZCODE 列的表并按列名映射，探测不到返回 nil。
 enum LegacySwiftDataMigration {
-    static func load() -> [PickupCode]? {
-        guard let support = FileManager.default.urls(
-            for: .applicationSupportDirectory, in: .userDomainMask).first
-        else { return nil }
+    static func load(support: URL) -> [PickupCode]? {
         let candidates = [
             support.appendingPathComponent("default.store"),
             support.appendingPathComponent("PickupCodes/default.store"),
         ]
         for url in candidates
         where FileManager.default.fileExists(atPath: url.path) {
-            if let items = readSQLite(at: url) {
+            if let items = readSQLite(at: url), !items.isEmpty {
                 return items
             }
         }
@@ -286,7 +322,10 @@ enum LegacySwiftDataMigration {
         defer { sqlite3_finalize(statement) }
 
         var items: [PickupCode] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
+        while true {
+            let step = sqlite3_step(statement)
+            if step == SQLITE_DONE { break }
+            guard step == SQLITE_ROW else { return nil }
             func text(_ column: String) -> String {
                 guard let index = columns.firstIndex(of: column),
                       let cString = sqlite3_column_text(
@@ -326,7 +365,7 @@ enum LegacySwiftDataMigration {
             }
 
             let code = text("ZCODE")
-            guard !code.isEmpty else { continue }
+            guard !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             items.append(PickupCode(
                 uuid: uuid("ZUUID"),
                 code: code,
@@ -347,7 +386,7 @@ enum LegacySwiftDataMigration {
         let sql = """
             SELECT name FROM sqlite_master
             WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
-              AND name NOT LIKE 'Z_%'
+              AND name NOT GLOB 'Z_*'
             """
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK,

@@ -23,9 +23,10 @@ enum BackupService {
         var pickedUpAt: Date?
         var note: String
         var rawText: String
+        var snoozedUntil: Date?
     }
 
-    static func exportData(codes: [PickupCode]) -> Data? {
+    static func exportData(codes: [PickupCode], includeRawText: Bool = true) -> Data? {
         let backup = BackupFile(
             app: "取件通",
             version: 1,
@@ -40,7 +41,8 @@ enum BackupService {
                            isPickedUp: $0.isPickedUp,
                            pickedUpAt: $0.pickedUpAt,
                            note: $0.note,
-                           rawText: $0.rawText)
+                           rawText: includeRawText ? $0.rawText : "",
+                           snoozedUntil: $0.snoozedUntil)
             })
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -75,17 +77,18 @@ enum BackupService {
         return backup
     }
 
-    static func newRecords(from backup: BackupFile, existing: [PickupCode]) -> [PickupCode] {
+    static func newRecords(from backup: BackupFile, existing: [PickupCode], keepConflicts: Bool = false) -> [PickupCode] {
         var knownUUIDs = Set(existing.map(\.uuid))
-        var knownKeys = Set(existing.map { Key($0.code, $0.station, $0.createdAt) })
+        // 只和导入前的库比对近似键。同一份备份内两个不同 UUID 不可因秒级精度而合并。
+        let knownKeys = Set(existing.map { Key($0.code, $0.station, $0.createdAt) })
         var newItems: [PickupCode] = []
         for item in backup.items {
             let key = Key(item.code, item.station, item.createdAt)
             guard let uuid = UUID(uuidString: item.uuid), !knownUUIDs.contains(uuid),
                   !item.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  knownKeys.insert(key).inserted else { continue }
+                  keepConflicts || !knownKeys.contains(key) else { continue }
             knownUUIDs.insert(uuid)
-            let record = PickupCode(
+            var record = PickupCode(
                 uuid: uuid,
                 code: item.code,
                 station: item.station,
@@ -96,6 +99,7 @@ enum BackupService {
                 pickedUpAt: item.pickedUpAt,
                 note: item.note,
                 rawText: item.rawText)
+            record.snoozedUntil = item.snoozedUntil
             newItems.append(record)
         }
         return newItems

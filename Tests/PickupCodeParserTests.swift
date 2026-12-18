@@ -14,6 +14,9 @@ enum PickupCodeParserTests {
         }
 
         let first = "【菜鸟驿站】您的中通包裹已到，取件码123456。"
+        let conflict = first + first.replacingOccurrences(of: "中通", with: "申通")
+        check("同码同品牌不同快递可核对", PickupCodeParser.parseAll(conflict).count == 2)
+        check("无法区分包裹时不附原文", PickupCodeParser.rawText(for: "123456", station: "菜鸟驿站", in: conflict).isEmpty)
         let second = "【多多驿站】您的圆通包裹已到，取件码123456。"
         let sameCode = PickupCodeParser.parseAll(first + "\n" + second)
         check("同码不同站分别保留", sameCode.map(\.station) == ["菜鸟驿站", "多多驿站"])
@@ -65,6 +68,18 @@ enum PickupCodeParserTests {
                      "", verification, "取件码13800138000", "取件码20261218", "运单号1234567890123"] {
             check("忽略非取件码 \(text)", PickupCodeParser.parseAll(text).isEmpty)
         }
+        let branches = "【菜鸟驿站】您的中通快递已到东门菜鸟驿站，取件码123456。【菜鸟驿站】您的申通快递已到西门菜鸟驿站，取件码123456。"
+        check("同品牌不同站", PickupCodeParser.parseAll(branches).map(\.station) == ["东门菜鸟驿站", "西门菜鸟驿站"])
+        let multi = "【菜鸟驿站】您的包裹已到东门店，取件码为123456、234567，请及时领取。"
+        check("并列取件码", PickupCodeParser.parseAll(multi).map(\.code) == ["123456", "234567"])
+        check("共享站点", PickupCodeParser.parseAll(multi).map(\.station) == ["东门店", "东门店"])
+        check("重复标签保留来源", PickupCodeParser.parseAll(first.dropLast() + "，取件码654321。").map(\.platform) == [.taobao, .taobao])
+        check("混合抬头", PickupCodeParser.parseAll(first + "您的顺丰包裹已到东门妈妈驿站，取件码345678。" + second).map(\.station) == ["菜鸟驿站", "东门妈妈驿站", "多多驿站"])
+        check("验证码在后", PickupCodeParser.parse("【快递服务】「123456」是您的登录验证码") == nil)
+        check("长验证码文本", PickupCodeParser.parse("【快递服务】验证码为：本次登录操作请在三分钟内输入「123456」。") == nil)
+        check("不存错配原文", PickupCodeParser.rawText(for:"111111", station:"", in:verification).isEmpty)
+        check("不存混合验证码", PickupCodeParser.parse("取件码 111111，验证码 234567")?.rawText == "")
+        check("数学减号", PickupCodeParser.parse("顺丰取件码为 8−2−3456，请凭码取件。")?.code == "8-2-3456")
         print("\(checks - failures)/\(checks) 项检查通过")
         if failures > 0 { exit(1) }
     }

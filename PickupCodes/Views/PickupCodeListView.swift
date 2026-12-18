@@ -6,7 +6,10 @@ struct PickupCodeListView: View {
     private var codes: [PickupCode] { store.codes }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var stationSession: PickupResults.StationGroup?
+    @State private var showingTrash = false
     @State private var showingAdd = false
+    @State private var review: ImportBatch?
     @State private var clipboardCandidates: [ParsedPickup] = []
     @State private var checkingClipboard: Int?
     @State private var clipboardRawText = ""
@@ -23,6 +26,21 @@ struct PickupCodeListView: View {
     @FocusState private var searchFocused: Bool
     @State private var statusFilter: StatusFilter = .all
     @State private var platformFilter: PickupPlatform?
+    private struct SearchKey: Equatable {
+        let revision: Int
+        let term: String
+        let status: StatusFilter
+        let platform: PickupPlatform?
+
+        nonisolated func search(_ snapshot: [PickupCode]) async -> PickupResults {
+            PickupResults(snapshot, query: term, status: status, platform: platform)
+        }
+    }
+    @State private var cachedSearch: (key: SearchKey, results: PickupResults)?
+    private var searchKey: SearchKey {
+        SearchKey(revision: store.revision, term: searchText.trimmingCharacters(in: .whitespacesAndNewlines),
+                  status: statusFilter, platform: platformFilter)
+    }
     /// 已取归档区默认折叠
     @State private var doneExpanded = false
 
@@ -41,6 +59,9 @@ struct PickupCodeListView: View {
                 showingAdd = true
             } label: {
                 Label("添加取件码", systemImage: "plus")
+            }
+            Button { showingTrash = true } label: {
+                Label("最近删除", systemImage: "trash.circle")
             }
             Divider()
             if isSelecting {
@@ -112,13 +133,23 @@ struct PickupCodeListView: View {
     }
 
     var body: some View {
-        let results = PickupResults(codes, query: searchText, status: statusFilter, platform: platformFilter)
+        let key = searchKey
+        let background = codes.count >= 300 && !key.term.isEmpty
+        let cached = background && cachedSearch?.key == key ? cachedSearch?.results : nil
+        let loading = background && cached == nil
+        // 等待新结果时清空操作范围，防止批量修改上一次搜索的条目。
+        let results = cached ?? PickupResults(loading ? [] : codes, query: key.term, status: key.status, platform: key.platform)
         return NavigationStack {
             ZStack {
                 AppBackground()
                 VStack(spacing: 0) {
                     listHeader(results)
-                    pickupList(results)
+                    if loading {
+                        ProgressView("搜索中…")
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        pickupList(results)
+                    }
                 }
             }
             // 标题已移到页面内固定大标题（见上方固定栏），
@@ -144,7 +175,23 @@ struct PickupCodeListView: View {
                     deleteTargetIDs = []
                 }
             } message: {
-                Text("删除后无法恢复。")
+                Text("移入最近删除，30 天内可恢复。")
+            }
+            .fullScreenCover(item: $stationSession) { group in
+                StationPickupView(group: group)
+            }
+            .sheet(isPresented: $showingTrash) {
+                NavigationStack {
+                    RecentlyDeletedView()
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("完成") { showingTrash = false }
+                            }
+                        }
+                }
+            }
+            .sheet(item: $review) { batch in
+                ImportReviewView(batch: batch) { _ in feedbackTrigger += 1 }
             }
             .sheet(isPresented: $showingAdd) {
                 AddPickupCodeView()
@@ -152,8 +199,16 @@ struct PickupCodeListView: View {
             }
             .sensoryFeedbackCompat(.success, trigger: feedbackTrigger)
             .sensoryFeedbackCompat(.selection, trigger: selectionFeedback)
+            .task(id: key) {
+                guard background else { cachedSearch = nil; return }
+                guard loading else { return }
+                do { try await Task.sleep(nanoseconds: 150_000_000) } catch { return }
+                let matches = await key.search(codes)
+                guard !Task.isCancelled, searchKey == key else { return }
+                cachedSearch = (key, matches)
+            }
             .onChangeCompat(of: store.revision) { _ in
-                if isSelecting { selectedIDs.formIntersection(results.ids) }
+                if isSelecting { selectedIDs.removeAll() }
                 if codes.isEmpty {
                     exitSelecting()
                     searchText = ""
@@ -161,7 +216,7 @@ struct PickupCodeListView: View {
                     statusFilter = .all
                 }
                 if !clipboardCandidates.isEmpty {
-                    clipboardCandidates = AutoImport.newCandidates(clipboardCandidates, existing: codes)
+                    clipboardCandidates = AutoImport.reviewCandidates(clipboardCandidates, existing: codes)
                 }
             }
             .onChangeCompat(of: searchText) { _ in selectedIDs.removeAll() }
@@ -267,13 +322,24 @@ struct PickupCodeListView: View {
                         }
                     }
                 } header: {
-                    HStack(spacing: 6) {
-                        Image(systemName: group.station == "短信"
+                    Button { stationSession = group } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: group.station == "短信"
                               ? "message" : "building.2")
-                        Text("\(group.station)（\(group.items.count)）")
+                            Text("\(group.station)（\(group.items.count)）")
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            if !isSelecting {
+                                Label("到站取件", systemImage: "rectangle.stack")
+                                    .foregroundStyle(AppPalette.accent)
+                            }
+                        }
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
                     }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.subheadline.weight(.semibold))
+                    .buttonStyle(.plain)
+                    .disabled(isSelecting)
                 }
             }
 
@@ -598,7 +664,7 @@ struct PickupCodeListView: View {
                     guard UIPasteboard.general.changeCount == count,
                           !AutoImport.isImported(fingerprint: fingerprint),
                           !AutoImport.isDismissed(fingerprint: fingerprint) else { return }
-                    let fresh = AutoImport.newCandidates(parsed, existing: codes)
+                    let fresh = AutoImport.reviewCandidates(parsed, existing: codes)
                     withAnimation(reduceMotion ? nil : .pickupSpring) {
                         clipboardCandidates = fresh
                         clipboardRawText = fresh.isEmpty ? "" : text
@@ -637,7 +703,7 @@ struct PickupCodeListView: View {
                 Button {
                     importClipboardCandidates()
                 } label: {
-                    Label("导入", systemImage: "tray.and.arrow.down.fill")
+                    Label(clipboardCandidates.count > 1 ? "核对并导入" : "导入", systemImage: "tray.and.arrow.down.fill")
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                 }
@@ -653,15 +719,13 @@ struct PickupCodeListView: View {
     }
 
     private func importClipboardCandidates() {
-        AutoImport.insert(clipboardCandidates, rawText: clipboardRawText,
-                          into: store)
-        AutoImport.markImported(
-            fingerprint: AutoImport.fingerprint(of: clipboardRawText))
-        withAnimation(reduceMotion ? nil : .pickupSpring) {
-            clipboardCandidates = []
-            clipboardRawText = ""
+        if clipboardCandidates.count > 1 || AutoImport.newCandidates(clipboardCandidates, existing: codes).isEmpty {
+            review = ImportBatch(items: clipboardCandidates, source: clipboardRawText)
+        } else {
+            AutoImport.insert(clipboardCandidates, rawText: clipboardRawText, into: store) { _ in
+                feedbackTrigger += 1
+            }
         }
-        feedbackTrigger += 1
     }
 
     private func dismissClipboardCandidates() {

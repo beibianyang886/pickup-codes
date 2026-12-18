@@ -2,12 +2,12 @@ import CryptoKit
 import Foundation
 import UIKit
 
-/// 自动识别导入：剪贴板检测去重 + 快捷指令后台导入 + URL scheme 导入。
+/// 自动识别导入：剪贴板检测去重 + URL scheme 导入。
 ///
 /// iOS 限制说明：
 /// - App 不能直接读短信收件箱；自动识别靠「复制短信 -> 打开 App」剪贴板识别，
-///   以及快捷指令自动化把短信文本送进来：首选 App Intent「导入取件码」
-///   后台入库（锁屏可用），`pickupcodes://import?text=...` 作备用（需解锁）。
+///   以及快捷指令自动化把短信文本交给「导入取件码」动作后台入库
+///   （锁屏可用）；`pickupcodes://import?text=...` 链接导入保留备用。
 /// - 剪贴板：用 `changeCount` 门控，内容没变绝不重复读；
 ///   读之前先 `detectPatterns` 预检（不触发系统粘贴提示），
 ///   纯链接类内容直接跳过，减少「允许粘贴」弹窗打扰；
@@ -98,26 +98,45 @@ enum AutoImport {
 
     // MARK: - 入库（去重）
 
-    /// 剪贴板预览与最终入库共用去重规则。已取记录不阻止下次使用相同的码。
+    static func duplicateKey(code: String, station: String) -> String {
+        [code, station].map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                .folding(options: [.widthInsensitive, .caseInsensitive], locale: nil)
+        }.joined(separator: "\u{1F}")
+    }
+
+    /// 预览保留疑似不同的包裹，自动入库仍按码和站点去重。
+    static func reviewCandidates(_ items: [ParsedPickup], existing: [PickupCode]) -> [ParsedPickup] {
+        guard !items.isEmpty else { return [] }
+        let pending = Dictionary(grouping: existing.filter { !$0.isPickedUp }) {
+            duplicateKey(code: $0.code, station: $0.station)
+        }
+        return items.filter { item in
+            let key = duplicateKey(code: item.code, station: item.station)
+            return pending[key]?.allSatisfy { item.differentParcel(carrier: $0.carrier, note: $0.note) } ?? true
+        }
+    }
+
+    /// 已取记录不阻止下次使用相同的码。
     static func newCandidates(_ items: [ParsedPickup], existing: [PickupCode]) -> [ParsedPickup] {
         guard !items.isEmpty else { return [] }
-        var known = Set(existing.lazy.filter { !$0.isPickedUp }.map { $0.code + "|" + $0.station })
-        return items.filter { known.insert($0.id).inserted }
+        var known = Set(existing.lazy.filter { !$0.isPickedUp }.map { duplicateKey(code: $0.code, station: $0.station) })
+        return items.filter { known.insert(duplicateKey(code: $0.code, station: $0.station)).inserted }
     }
 
     /// 把解析结果入库；与已有待取件记录同码同站的跳过。
-    /// 每条记录只保存自己那一段原文（parsed.rawText）；
-    /// rawText 参数仅作单条导入且解析未带原文时的兜底，
-    /// 多条导入绝不把整块文本套到每条记录上。
-    /// 返回实际新增条数。
+    /// 不回填整段文本，避免把验证码、截图无关信息存入原文。
     @discardableResult
     static func insert(_ parsedList: [ParsedPickup],
                        rawText: String,
-                       into store: PickupStore) -> Int {
+                       into store: PickupStore,
+                       keepDuplicates: Bool = false,
+                       onSaved: ((Int) -> Void)? = nil) -> Int {
         var newItems: [PickupCode] = []
-        for parsed in newCandidates(parsedList, existing: store.codes) {
-            let ownRawText = !parsed.rawText.isEmpty ? parsed.rawText
-                : (parsedList.count == 1 ? rawText : "")
+        let candidates = keepDuplicates ? parsedList : newCandidates(parsedList, existing: store.codes)
+        for parsed in candidates {
+            let ownRawText = UserDefaults.standard.object(forKey: "privacy.saveSMS") as? Bool == false
+                ? "" : parsed.rawText
             newItems.append(PickupCode(code: parsed.code,
                                        station: parsed.station,
                                        carrier: parsed.carrier,
@@ -125,17 +144,24 @@ enum AutoImport {
                                        note: parsed.note,
                                        rawText: ownRawText))
         }
-        store.insert(contentsOf: newItems)
-        return newItems.count
+        let count = newItems.count
+        guard count > 0 else { return 0 }
+        store.insert(contentsOf: newItems) {
+            if !rawText.isEmpty { markImported(fingerprint: fingerprint(of: rawText)) }
+            onSaved?(count)
+        }
+        return count
     }
 
     // MARK: - 后台导入（App Intent，锁屏可用）
 
     /// 快捷指令「导入取件码」动作的后台入库：
-    /// 与 URL scheme / 剪贴板导入共用同一解析器、去重与分组规则，
-    /// 原始短信逐条保存。入库后等落盘完成，再同步小组件快照、
-    /// 灵动岛与超时提醒，最后才返回，避免进程被系统挂起时丢同步。
-    /// 返回给快捷指令显示的结果文案。
+    /// 与剪贴板 / URL 导入共用同一解析器、去重与分组规则，
+    /// 原始短信逐条保存。疑似重复直接按码+驿站去重入库、不弹核对
+    /// （锁屏无法核对）；核对页只保留给前台入口。
+    /// 数据待恢复时不假装入库；等落盘完成（readyToSync）后再同步
+    /// 小组件快照、灵动岛与超时提醒，最后才返回，避免进程被系统
+    /// 挂起时丢同步。返回给快捷指令显示的结果文案。
     @MainActor
     static func importInBackground(text: String) async -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -145,15 +171,23 @@ enum AutoImport {
         }.value
         guard !parsed.isEmpty else { return "未识别到取件码" }
         let store = PickupStore.shared
+        guard !store.needsRecovery else {
+            return "取件通数据待恢复，请解锁后打开取件通按提示恢复，再重新导入"
+        }
         let inserted = insert(parsed, rawText: text, into: store)
-        markImported(fingerprint: fingerprint(of: text))
-        guard store.flushSave() else {
+        guard inserted > 0 else {
+            markImported(fingerprint: fingerprint(of: text))
+            return "识别到的取件码都已在列表中，未重复导入"
+        }
+        // 等落盘回调把 persistedRevision 追平（最长约 5 秒）
+        for _ in 0..<50 where !store.readyToSync {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard store.readyToSync else {
             return "识别到取件码，但保存失败，请解锁后打开取件通重试"
         }
         await ReminderService.syncAndWait(codes: store.codes)
-        return inserted > 0
-            ? "已导入 \(inserted) 个取件码"
-            : "识别到的取件码都已在列表中，未重复导入"
+        return "已导入 \(inserted) 个取件码"
     }
 
     // MARK: - URL scheme 导入
@@ -168,10 +202,11 @@ enum AutoImport {
         func value(_ name: String) -> String? {
             items.first(where: { $0.name == name })?.value
         }
-        if let text = value("text"), !text.isEmpty {
+        if let text = value("text"), !text.isEmpty, text.utf8.count <= 65536 {
             return (PickupCodeParser.parseAll(text), text)
         }
-        if let code = value("code")?.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty {
+        if let code = value("code")?.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty, code.count <= 32,
+           code.rangeOfCharacter(from: .controlCharacters) == nil {
             let platform = value("platform")
                 .flatMap { PickupPlatform(rawValue: $0) } ?? .other
             let parsed = ParsedPickup(code: code,

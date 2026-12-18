@@ -17,6 +17,7 @@ struct ContentView: View {
     @State private var showingSplash = true
     /// 冷启动自动检查到的新版（弹窗展示，同一版本只弹一次）
     @State private var pendingUpdate: UpdateInfo?
+    @State private var lastShownUpdateBuild: Int?
     /// 首次启动配置引导（未看过才弹，开屏结束后呈现）
     @State private var showingOnboarding = false
 
@@ -113,17 +114,27 @@ struct ContentView: View {
             try? await Task.sleep(for: .seconds(1.8))
             await checkForUpdateOnLaunch()
         }
-        .sheet(item: $pendingUpdate) { info in
+        .sheet(item: $pendingUpdate, onDismiss: {
+            if let build = lastShownUpdateBuild {
+                UpdateChecker.markPrompted(build: build)
+            }
+        }) { info in
             UpdatePromptView(info: info)
+                .onAppear { lastShownUpdateBuild = info.build }
         }
         .fullScreenCover(isPresented: $showingOnboarding) {
             OnboardingView { showingOnboarding = false }
         }
         .task {
-            // 首次启动：等开屏结束再弹配置引导，可跳过
+            // 首次启动：开屏结束且无其他 sheet 时再弹配置引导，
+            // 不在用户已开始操作/导入确认时突然覆盖。
             guard !Onboarding.hasSeen else { return }
-            try? await Task.sleep(for: .seconds(1.6))
-            if !Onboarding.hasSeen { showingOnboarding = true }
+            for _ in 0..<40 where showingSplash || importReview != nil {
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+            if !Onboarding.hasSeen && importReview == nil {
+                showingOnboarding = true
+            }
         }
         // 数据变化统一同步：超时提醒重排 + 小组件快照 + 灵动岛。
         .onChangeCompat(of: store.persistedRevision) { _ in
@@ -147,7 +158,7 @@ struct ContentView: View {
         guard case .updateAvailable(let info) = await UpdateChecker.check() else { return }
         // 同一版本只弹一次；关于页手动检查不受此限
         guard info.build > UpdateChecker.lastPromptedBuild else { return }
-        UpdateChecker.markPrompted(build: info.build)
+        // 真正呈现并关闭后才标记已提示，呈现被吞时下次冷启动还会弹。
         pendingUpdate = info
     }
 
@@ -170,16 +181,13 @@ struct ContentView: View {
             showToast("没识别到取件码")
             return
         }
+        // URL 链接可被任意 App/网页触发，一律先核对再入库，不静默灌码。
         let candidates = AutoImport.reviewCandidates(result.parsed, existing: codes)
-        if AutoImport.newCandidates(candidates, existing: codes).count < candidates.count {
-            importReview = ImportBatch(items: candidates, source: result.rawText)
+        guard !candidates.isEmpty else {
+            showToast("取件码已在列表中")
             return
         }
-        let inserted = AutoImport.insert(candidates, rawText: result.rawText, into: store) { count in
-            importFeedback += 1
-            showToast("已导入 \(count) 个取件码")
-        }
-        if inserted == 0 { showToast("取件码已在列表中") }
+        importReview = ImportBatch(items: candidates, source: result.rawText)
     }
 
     private func showToast(_ message: String) {

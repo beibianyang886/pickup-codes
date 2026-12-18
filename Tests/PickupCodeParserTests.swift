@@ -103,6 +103,15 @@ enum PickupCodeParserTests {
         check("截图OCR验证码不误报", !screenshotParsed.contains { $0.code == "778899" })
         check("OCR标签换行拆字", PickupCodeParser.parse("【京东快递】包裹已存入京东快递柜，取件\n码：246810，请凭码开柜。")?.code == "246810")
         check("OCR标签空格拆字", PickupCodeParser.parse("【京东快递】包裹已存入京东快递柜，取 件 码：246810，请凭码开柜。")?.station == "京东快递柜")
+        // 全功能审计修复回归
+        check("驿站抬头不抢真实平台", PickupCodeParser.parse("【菜鸟驿站】您的拼多多包裹已到，取件码123456")?.platform == .pinduoduo)
+        check("京东驿站不抢淘宝", PickupCodeParser.parse("【京东驿站】您的淘宝包裹已到，取件码123456")?.platform == .taobao)
+        check("无平台时驿站品牌兜底", PickupCodeParser.parse("【菜鸟驿站】您的中通包裹已到，取件码123456")?.platform == .taobao)
+        check("品牌不作快递公司", PickupCodeParser.parse("【菜鸟驿站】取件码123456")?.carrier == "")
+        check("OCR拆数字拼合", PickupCodeParser.parse("【京东快递】包裹已存入京东快递柜，取件码 123 456，请凭码开柜")?.code == "123456")
+        check("OCR货架码拆行", PickupCodeParser.parse("快递已到，取件码6-1-\n1024")?.code == "6-1-1024")
+        check("显式标签三位码", PickupCodeParser.parse("您的包裹已到，取件码123")?.code == "123")
+        check("动态码不误报", PickupCodeParser.parse("【银行】您的动态码为123456，请勿透露") == nil)
         print("\(checks - failures)/\(checks) 项检查通过")
         if failures > 0 { exit(1) }
     }

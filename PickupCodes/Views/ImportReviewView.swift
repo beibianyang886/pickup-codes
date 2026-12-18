@@ -17,6 +17,7 @@ struct ImportReviewView: View {
     @State private var drafts: [ParsedPickup]
     @State private var selected: Set<Int>
     @State private var keepDuplicates = false
+    @State private var saveFailed = false
 
     init(batch: ImportBatch, onSaved: @escaping (Int) -> Void) {
         self.batch = batch
@@ -50,9 +51,15 @@ struct ImportReviewView: View {
         return NavigationStack {
             List {
                 Section {
-                    Text("已选 \(selected.count) 条，可新增 \(fresh.count) 条。无效的记录会跳过。")
+                    Text("已选 \(chosen.count) 条有效记录，可新增 \(fresh.count) 条。无效的记录会跳过。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                    HStack {
+                        Button("全选") { selected = Set(drafts.indices) }
+                        Spacer()
+                        Button("全不选") { selected = [] }
+                    }
+                    .font(.subheadline)
                     if chosen.count > unique.count {
                         Toggle("保留勾选的同码同站记录", isOn: $keepDuplicates)
                         Text("默认跳过重复项。若快递公司或尾号不同，请核对后再开启。")
@@ -90,6 +97,11 @@ struct ImportReviewView: View {
                     }
                 }
             }
+            .alert("未能保存", isPresented: $saveFailed) {
+                Button("知道了", role: .cancel) {}
+            } message: {
+                Text("取件码还没落盘，请检查存储空间后在本页重试导入，不要直接关闭。")
+            }
             .navigationTitle("核对取件码")
             .navigationBarTitleDisplayMode(.inline)
             .scrollDismissesKeyboard(.interactively)
@@ -98,8 +110,16 @@ struct ImportReviewView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("导入 \(fresh.count) 条") {
                         let source = fresh.count == items.count ? batch.source : ""
-                        AutoImport.insert(fresh, rawText: source, into: store, keepDuplicates: keepDuplicates, onSaved: onSaved)
-                        dismiss()
+                        // 等落盘确认再关闭；失败留在本页可重试，不假装成功。
+                        AutoImport.insert(fresh, rawText: source, into: store,
+                                          keepDuplicates: keepDuplicates,
+                                          onSaved: { count in
+                                              onSaved(count)
+                                              dismiss()
+                                          },
+                                          onFailed: {
+                                              saveFailed = true
+                                          })
                     }
                     .disabled(fresh.isEmpty)
                 }

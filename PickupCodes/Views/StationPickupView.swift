@@ -45,7 +45,7 @@ struct StationPickupView: View {
                                         .foregroundStyle(.secondary)
                                     Text(item.code)
                                         .font(.system(size: 68, weight: .bold, design: .monospaced))
-                                        .lineLimit(item.code.count > 16 ? 3 : 1)
+                                        .lineLimit(item.code.count > 16 ? 4 : 1)
                                         .minimumScaleFactor(0.22)
                                         .multilineTextAlignment(.center)
                                         .strikethrough(!pending.contains(item.uuid))
@@ -97,6 +97,14 @@ struct StationPickupView: View {
                     }
                     .glassButton(prominent: true)
                     .padding(.horizontal)
+                }
+                if !pending.isEmpty {
+                    Button {
+                        UIPasteboard.general.string = current.code
+                        feedback += 1
+                    } label: {
+                        Label("复制本件取件码", systemImage: "doc.on.doc")
+                    }
                 }
                 if let lastPicked {
                     Button("撤销上次取件") { restore(lastPicked) }

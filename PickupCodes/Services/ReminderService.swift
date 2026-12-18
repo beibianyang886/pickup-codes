@@ -43,9 +43,8 @@ enum ReminderService {
             hasher.combine(item.createdAt)
         }
         let signature = hasher.finalize()
-        if signature != lastSyncSignature {
+        if signature != lastSyncSignature, syncWidgetSnapshot(codes: codes) {
             lastSyncSignature = signature
-            syncWidgetSnapshot(codes: codes)
         }
 
         // 独立串行处理两条更新链，通知授权弹窗不阻塞实时活动。
@@ -133,16 +132,17 @@ enum ReminderService {
 
     // MARK: - 小组件快照
 
-    private static func syncWidgetSnapshot(codes: [PickupCode]) {
+    @discardableResult
+    private static func syncWidgetSnapshot(codes: [PickupCode]) -> Bool {
         let pending = codes.filter { !$0.isPickedUp }
             .sorted { $0.createdAt > $1.createdAt }
         let snapshot = WidgetSnapshot(
             pendingCount: pending.count,
             items: pending.prefix(12).map {
                 WidgetPickupItem(id: $0.uuid.uuidString,
-                                 code: $0.code,
-                                 station: $0.station,
-                                 carrier: $0.carrier,
+                                 code: String($0.code.prefix(64)),
+                                 station: String($0.station.prefix(100)),
+                                 carrier: String($0.carrier.prefix(32)),
                                  platform: $0.platformRaw,
                                  createdAt: $0.createdAt)
             },
@@ -152,6 +152,7 @@ enum ReminderService {
         UserDefaults.standard.set(ok, forKey: "widget.appGroupWritable")
         // 只刷本小组件，不 reloadAll（重复刷新无意义）
         WidgetCenter.shared.reloadTimelines(ofKind: "PickupCodesWidget")
+        return ok
     }
 
     // MARK: - 超时提醒
@@ -160,10 +161,12 @@ enum ReminderService {
         let center = UNUserNotificationCenter.current()
         // 只在前台请求通知授权：锁屏后台导入时不弹、也不等授权结果，
         // 授权留到下次打开 App 时再请求。
-        if isEnabled && UIApplication.shared.applicationState == .active {
+        // 有待取件时才请求授权：首启零数据不无上下文弹窗。
+        if isEnabled && codes.contains(where: { !$0.isPickedUp })
+            && UIApplication.shared.applicationState == .active {
             let settings = await center.notificationSettings()
             if !Task.isCancelled && settings.authorizationStatus == .notDetermined {
-                _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+                _ = try? await center.requestAuthorization(options: [.alert, .sound])
             }
         }
         guard !Task.isCancelled else { return }
@@ -183,6 +186,16 @@ enum ReminderService {
         if !obsolete.isEmpty {
             center.removePendingNotificationRequests(withIdentifiers: Array(obsolete))
         }
+        // 已取/已删/关提醒后，清掉通知中心里对应的旧通知（不留取件码）。
+        let planIDs = Set(plan.map(\.id))
+        let delivered = await center.deliveredNotifications()
+        let staleDelivered = delivered.map(\.request.identifier).filter {
+            $0.hasPrefix(PickupReminder.prefix)
+                && (privateMode || !planIDs.contains($0))
+        }
+        if !staleDelivered.isEmpty {
+            center.removeDeliveredNotifications(withIdentifiers: staleDelivered)
+        }
 
         for reminder in plan {
             guard !Task.isCancelled else { return }
@@ -196,7 +209,10 @@ enum ReminderService {
             if privateMode || reminder.mixedStations {
                 content.body = "有 \(reminder.count) 件包裹待取，请打开取件通查看。"
             } else if reminder.count > 1 {
-                content.body = "\(item.station) 有 \(reminder.count) 件包裹待取。"
+                let place = item.station.isEmpty
+                    ? (item.platform == .other ? "短信" : item.platformRaw)
+                    : item.station
+                content.body = "\(place) 有 \(reminder.count) 件包裹待取。"
             } else {
                 content.body = [item.station, item.carrier, "取件码 \(item.code)"]
                     .filter { !$0.isEmpty }.joined(separator: " · ")

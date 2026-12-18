@@ -24,6 +24,33 @@ enum BackupService {
         var note: String
         var rawText: String
         var snoozedUntil: Date?
+
+        // 容错解码：旧备份缺字段给默认值，不整份拒绝。
+        init(uuid: String, code: String, station: String, carrier: String,
+             platform: String, createdAt: Date, isPickedUp: Bool,
+             pickedUpAt: Date?, note: String, rawText: String,
+             snoozedUntil: Date?) {
+            self.uuid = uuid; self.code = code; self.station = station
+            self.carrier = carrier; self.platform = platform
+            self.createdAt = createdAt; self.isPickedUp = isPickedUp
+            self.pickedUpAt = pickedUpAt; self.note = note
+            self.rawText = rawText; self.snoozedUntil = snoozedUntil
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            uuid = try c.decodeIfPresent(String.self, forKey: .uuid) ?? UUID().uuidString
+            code = try c.decodeIfPresent(String.self, forKey: .code) ?? ""
+            station = try c.decodeIfPresent(String.self, forKey: .station) ?? ""
+            carrier = try c.decodeIfPresent(String.self, forKey: .carrier) ?? ""
+            platform = try c.decodeIfPresent(String.self, forKey: .platform) ?? "其他"
+            createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+            isPickedUp = try c.decodeIfPresent(Bool.self, forKey: .isPickedUp) ?? false
+            pickedUpAt = try c.decodeIfPresent(Date.self, forKey: .pickedUpAt)
+            note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+            rawText = try c.decodeIfPresent(String.self, forKey: .rawText) ?? ""
+            snoozedUntil = try c.decodeIfPresent(Date.self, forKey: .snoozedUntil)
+        }
     }
 
     static func exportData(codes: [PickupCode], includeRawText: Bool = true) -> Data? {
@@ -90,9 +117,9 @@ enum BackupService {
             knownUUIDs.insert(uuid)
             var record = PickupCode(
                 uuid: uuid,
-                code: item.code,
-                station: item.station,
-                carrier: item.carrier,
+                code: item.code.trimmingCharacters(in: .whitespacesAndNewlines),
+                station: item.station.trimmingCharacters(in: .whitespacesAndNewlines),
+                carrier: item.carrier.trimmingCharacters(in: .whitespacesAndNewlines),
                 platform: PickupPlatform(rawValue: item.platform) ?? .other,
                 createdAt: item.createdAt,
                 isPickedUp: item.isPickedUp,

@@ -116,7 +116,7 @@ struct PickupWidgetView: View {
 
     /// 小号：1 个时大字突出，多个时紧凑列表最多 3 个
     private var smallView: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 5) {
                 Image(systemName: "shippingbox.fill")
                     .foregroundStyle(accent)
@@ -145,7 +145,7 @@ struct PickupWidgetView: View {
                 ForEach(snapshot.items.prefix(3)) { item in
                     VStack(alignment: .leading, spacing: 1) {
                         Text(item.code)
-                            .font(.system(size: 19, design: .monospaced).bold())
+                            .font(.system(size: 16, design: .monospaced).bold())
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
@@ -168,7 +168,7 @@ struct PickupWidgetView: View {
 
     /// 中号：紧凑列表最多 5 个
     private var mediumView: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 5) {
                 Image(systemName: "shippingbox.fill")
                     .foregroundStyle(accent)
@@ -184,7 +184,7 @@ struct PickupWidgetView: View {
             ForEach(snapshot.items.prefix(5)) { item in
                 HStack(spacing: 8) {
                     Text(item.code)
-                        .font(.system(size: 17, design: .monospaced).bold())
+                        .font(.system(size: 15, design: .monospaced).bold())
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -203,7 +203,7 @@ struct PickupWidgetView: View {
 
     /// 大号：最多 9 个，带驿站/平台与等待时长
     private var largeView: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 5) {
                 Image(systemName: "shippingbox.fill")
                     .foregroundStyle(accent)
@@ -217,18 +217,17 @@ struct PickupWidgetView: View {
                     .foregroundStyle(.secondary)
             }
             ForEach(snapshot.items.prefix(9)) { item in
+                // 单行布局保证 9 条在大号高度内不裁切。
                 HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(item.code)
-                            .font(.system(size: 18, design: .monospaced).bold())
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                        Text(metaText(item))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
+                    Text(item.code)
+                        .font(.system(size: 16, design: .monospaced).bold())
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Text(metaText(item))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                     Spacer()
                     Text(item.createdAt, style: .relative)
                         .font(.caption2)

@@ -81,7 +81,16 @@ struct AddPickupCodeView: View {
                     Button("取消") { dismiss() }.disabled(isSaving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") { save() }
+                    Button(candidates.count > 1 && editing == nil
+                           ? "核对导入 \(candidates.count) 条" : "保存") {
+                        if candidates.count > 1 && editing == nil {
+                            review = ImportBatch(
+                                items: candidates,
+                                source: fromScreenshot ? "" : smsText)
+                        } else {
+                            save()
+                        }
+                    }
                         .glassButton(prominent: true, tint: AppPalette.accent)
                         .disabled(isParsing || isSaving || code.trimmingCharacters(in: .whitespacesAndNewlines).count > 32 || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
@@ -141,7 +150,7 @@ struct AddPickupCodeView: View {
     }
 
     private func recognize(_ picked: PhotosPickerItem) {
-        replaceSource("", screenshot: true)
+        // OCR 成功才替换旧内容，失败/取消不丢已粘贴的短信。
         isParsing = true
         Task { @MainActor in
             defer { photo = nil }
@@ -214,9 +223,9 @@ struct AddPickupCodeView: View {
                 if value.code != trimmedCode { value.rawText = "" }
                 value.code = trimmedCode
                 value.station = trimmedStation
-                value.carrier = carrier
+                value.carrier = carrier.trimmingCharacters(in: .whitespacesAndNewlines)
                 value.platform = platform
-                value.note = note
+                value.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
             }
             dismiss()
             return
@@ -235,9 +244,9 @@ struct AddPickupCodeView: View {
         let item = PickupCode(
             code: trimmedCode,
             station: trimmedStation,
-            carrier: carrier.trimmingCharacters(in: .whitespaces),
+            carrier: carrier.trimmingCharacters(in: .whitespacesAndNewlines),
             platform: platform,
-            note: note.trimmingCharacters(in: .whitespaces),
+            note: note.trimmingCharacters(in: .whitespacesAndNewlines),
             rawText: saveSMS && !fromScreenshot ? ownRawText : ""
         )
         store.insert(item)

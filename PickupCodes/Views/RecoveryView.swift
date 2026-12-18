@@ -8,6 +8,7 @@ struct RecoveryView: View {
     @State private var original: BackupDocument?
     @State private var backup: BackupService.BackupFile?
     @State private var message = ""
+    @State private var confirmClear = false
 
     var body: some View {
         NavigationStack {
@@ -32,17 +33,31 @@ struct RecoveryView: View {
                     }
                     Button("选择 JSON 备份恢复") { picking = true }
                     if let backup {
-                        Button("保留原文件并恢复 \(backup.items.count) 条记录") {
+                        Button("保留原文件并恢复（备份共 \(backup.items.count) 条，无效条目自动跳过）") {
                             do { try store.recover(from: backup) }
                             catch { message = "恢复失败。请检查备份是否完整、设备是否有足够空间。" }
                         }
                     }
                     if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
+                    Button("保留原文件副本，清空重新开始", role: .destructive) {
+                        confirmClear = true
+                    }
                 } footer: {
                     Text("原始文件可能包含短信原文，请妥善保管。恢复时先复制原文件，复制失败不会写入。恢复完成后，请重新发送此前未导入的短信。")
                 }
             }
             .navigationTitle("数据恢复")
+            .confirmationDialog("清空全部记录重新开始？",
+                                isPresented: $confirmClear,
+                                titleVisibility: .visible) {
+                Button("清空重新开始", role: .destructive) {
+                    do { try store.clearAfterRecovery() }
+                    catch { message = "清空失败，请检查存储空间后重试。" }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("损坏的原文件会先复制保留，之后仍可凭副本或备份找回；当前列表将从空开始。")
+            }
             .fileExporter(isPresented: $exporting, document: original,
                           contentType: .json, defaultFilename: "取件通原始数据") { result in
                 original = nil
@@ -70,6 +85,7 @@ struct RecoveryView: View {
 struct RecentlyDeletedView: View {
     @EnvironmentObject private var store: PickupStore
     @State private var confirmRestore = false
+    @State private var confirmPurge = false
 
     var body: some View {
         List {
@@ -90,6 +106,13 @@ struct RecentlyDeletedView: View {
                             Spacer()
                             Button("恢复") { store.restore(ids: [item.uuid]) }
                                 .buttonStyle(.bordered)
+                            Button(role: .destructive) {
+                                store.permanentlyDelete(ids: [item.uuid])
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityLabel("彻底删除 \(item.code)")
                         }
                     }
                 }
@@ -98,12 +121,23 @@ struct RecentlyDeletedView: View {
             }
             if !store.deleted.isEmpty {
                 Button("全部恢复") { confirmRestore = true }
+                Button("全部彻底删除", role: .destructive) { confirmPurge = true }
             }
         }
         .navigationTitle("最近删除")
         .onAppear { store.expireTrash() }
         .confirmationDialog("恢复全部 \(store.deleted.count) 条记录？", isPresented: $confirmRestore, titleVisibility: .visible) {
             Button("全部恢复") { store.restore(ids: Set(store.deleted.map(\.uuid))) }
+            Button("取消", role: .cancel) {}
+        }
+        .confirmationDialog("彻底删除全部 \(store.deleted.count) 条记录？",
+                            isPresented: $confirmPurge, titleVisibility: .visible) {
+            Button("彻底删除", role: .destructive) {
+                store.permanentlyDelete(ids: Set(store.deleted.map(\.uuid)))
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("连短信原文一起清除，无法恢复。")
         }
     }
 }

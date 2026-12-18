@@ -105,7 +105,18 @@ enum PickupCodeParser {
             }
             result.append(character)
         }
-        return result + pendingWhitespace
+        var joined = result + pendingWhitespace
+        // OCR 还会把码本身拆开（「123 456」「8 - 2 - 3456」「6-1-\n1024」）：
+        // 拼合数字组之间、以及连字符两侧的空白。拼出的长数字仍受
+        // isValidCode 的手机号/日期/400 电话排除规则约束，不增加误报面。
+        for pattern in ["(?<=[0-9０-９])[ \\t]+(?=[0-9０-９])",
+                        "(?<=[0-9０-９])\\s*\n\\s*(?=[0-9０-９])",
+                        "(?<=[0-9０-９A-Za-z])\\s+(?=[-－−‐‑–—])",
+                        "(?<=[-－−‐‑–—])\\s+(?=[0-9０-９A-Za-z])"] {
+            joined = joined.replacingOccurrences(
+                of: pattern, with: "", options: .regularExpression)
+        }
+        return joined
     }
 
     static func parseAll(_ rawText: String) -> [ParsedPickup] {
@@ -161,7 +172,7 @@ enum PickupCodeParser {
     }
 
     private static func containsCredential(_ text: String) -> Bool {
-        ["验证码", "动态密码", "动态口令", "登录码", "支付密码", "校验码"].contains { text.contains($0) }
+        ["验证码", "动态密码", "动态口令", "动态码", "安全码", "一次性密码", "登录码", "支付密码", "校验码"].contains { text.contains($0) }
     }
 
     private static func parseMessages(_ messages: [String]) -> [ParsedPickup] {
@@ -486,7 +497,8 @@ enum PickupCodeParser {
     }
 
     private static func isValidCode(_ code: String) -> Bool {
-        guard code.count >= 4 && code.count <= 16 else { return false }
+        // 显式标签下 3 位码（如小柜自提码）也认；裸格式本身最少 4 位，不受影响。
+        guard code.count >= 3 && code.count <= 16 else { return false }
         guard code.contains(where: { $0.isNumber }) else { return false }
         let digits = code.filter { $0.isNumber }
         guard !code.contains("--") else { return false }
@@ -534,10 +546,8 @@ enum PickupCodeParser {
             return explicit
         }
         let nonBrand = present.filter { $0.name != "菜鸟" && $0.name != "丰巢" }
-        if let carrier = earliest(nonBrand, suffixes: [""]) {
-            return carrier
-        }
-        return earliest(present, suffixes: [""]) ?? ""
+        // 驿站品牌不是快递公司，不兜底成 carrier，避免「菜鸟驿站·菜鸟」三重重复。
+        return earliest(nonBrand, suffixes: [""]) ?? ""
     }
 
     /// 平台识别：【抬头】优先（发件方最可信），正文关键词次之，
@@ -545,11 +555,20 @@ enum PickupCodeParser {
     /// 本身不对应购物平台，抬头命中它们时继续看正文（如妈妈驿站
     /// 正文的「抖音电商」→ 抖音），正文也没有就归短信。
     private static func detectPlatform(from text: String) -> PickupPlatform {
-        if let header = firstMatch(pattern: headerPattern, in: text),
-           let platform = platformKeyword(in: header) {
+        // 正文里的真实购物平台优先：先剔除驿站品牌词再找平台词，
+        // 「【菜鸟驿站】拼多多包裹」归拼多多、「淘宝包裹到京东驿站」归淘宝。
+        var body = text
+        for brand in ["菜鸟驿站", "多多驿站", "京东驿站", "妈妈驿站",
+                      "兔喜驿站", "小兵驿站", "快宝驿站", "邻里驿站",
+                      "溪鸟驿站", "丰巢快递柜", "京东快递柜"] {
+            body = body.replacingOccurrences(of: brand, with: "")
+        }
+        if let platform = platformKeyword(in: body) {
             return platform
         }
-        if let platform = platformKeyword(in: text) {
+        // 正文没写平台时，驿站品牌抬头作兜底（菜鸟→淘宝/菜鸟、多多→拼多多）。
+        if let header = firstMatch(pattern: headerPattern, in: text),
+           let platform = platformKeyword(in: header) {
             return platform
         }
         return .sms
@@ -589,7 +608,7 @@ enum PickupCodeParser {
     // MARK: - 驿站名
 
     private static let headerPattern = try! NSRegularExpression(pattern: "【([^】]{1,30})】")
-    private static let notePattern = try! NSRegularExpression(pattern: "(?:手机尾号|尾号)\\s*([0-9]{4})")
+    private static let notePattern = try! NSRegularExpression(pattern: "(?:手机尾号|尾号)\\s*([0-9]{4})(?![0-9])")
     private static let branchPattern = try! NSRegularExpression(
         pattern: "(?:已到达|已到|送至|请到|放入|前往)【?([^，。,；;：:【】\\s]{1,20}(?:分店|门店|店))】?(?=[，。,；;\\s]|$)")
     private static let stationPatterns: [NSRegularExpression] = {

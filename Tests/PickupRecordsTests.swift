@@ -104,6 +104,17 @@ enum PickupRecordsTests {
         check("保留冲突", BackupService.newRecords(from: twinBackup, existing: [twins[0]], keepConflicts: true).count == 1)
         let redacted = BackupService.decode(BackupService.exportData(codes: [east], includeRawText: false)!)!
         check("导出不含短信", redacted.items.first?.rawText == "")
+        // 全功能审计修复回归：搜索去连字符/多词、分组键防碰撞、空站合并
+        let shelf = PickupCode(code: "8-2-3456", station: "东门菜鸟驿站", carrier: "中通", platform: .taobao, createdAt: now)
+        check("搜索去连字符找货架码", PickupResults([shelf], query: "823456", status: .all, platform: nil).count == 1)
+        check("搜索多词AND", PickupResults([shelf], query: "菜鸟 东门", status: .all, platform: nil).count == 1)
+        let namedStation = PickupCode(code: "1111", station: "短信", createdAt: now)
+        let noStation = PickupCode(code: "2222", station: "", createdAt: now)
+        check("真驿站短信与短信组不碰撞", PickupResults([namedStation, noStation], query: "", status: .all, platform: nil).groups.count == 2)
+        let emptyA = PickupCode(code: "3333", station: "", platform: .jd, createdAt: now - 25 * 3600)
+        let emptyB = PickupCode(code: "4444", station: "", platform: .jd, createdAt: now - 25 * 3600 + 300)
+        let mergedPlan = PickupReminder.plan([emptyA, emptyB], now: now, limit: 64, merge: true)
+        check("空站名同平台合并提醒", mergedPlan.count == 1 && mergedPlan.first?.count == 2)
         print("\(checks) 项列表、提醒、实时活动与备份检查通过")
     }
 }

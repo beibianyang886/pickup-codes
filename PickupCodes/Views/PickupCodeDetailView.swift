@@ -81,8 +81,9 @@ struct PickupCodeDetailView: View {
             }
             Text(item.code)
                 .font(.system(size: 56, weight: .bold, design: .monospaced))
-                .minimumScaleFactor(0.4)
-                .lineLimit(1)
+                .minimumScaleFactor(0.35)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
                 .foregroundStyle(item.isPickedUp ? Color.gray : Color.primary)
                 .strikethrough(item.isPickedUp)
                 .contentTransition(.numericText())
@@ -160,10 +161,14 @@ struct PickupCodeDetailView: View {
                     store.update(id: item.uuid) {
                         $0.snoozedUntil = Date().addingTimeInterval(Double(minutes * 60))
                     }
+                    actionFeedback += 1
                 }
             }
-            Button("取消稍后提醒", role: .destructive) {
-                store.update(id: item.uuid) { $0.snoozedUntil = nil }
+            if let date = item.snoozedUntil, date > Date() {
+                Button("取消稍后提醒", role: .destructive) {
+                    store.update(id: item.uuid) { $0.snoozedUntil = nil }
+                    actionFeedback += 1
+                }
             }
         } label: {
             if let date = item.snoozedUntil, date > Date() {

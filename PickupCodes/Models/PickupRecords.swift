@@ -113,7 +113,8 @@ enum StatusFilter: String, CaseIterable {
 /// Store 已按时间倒序排列。分组只遍历一次，同一时间的站点保持输入次序。
 struct PickupResults {
     struct StationGroup: Identifiable {
-        var id: String { station }
+        var id: String { key }
+        let key: String
         let station: String
         var items: [PickupCode]
     }
@@ -136,8 +137,18 @@ struct PickupResults {
             if let platform, item.platform != platform { continue }
             if !term.isEmpty {
                 if Task.isCancelled { break }
-                let matches = [item.code, item.station, item.carrier, item.platformRaw, item.note]
-                    .contains { $0.range(of: term, options: [.caseInsensitive, .widthInsensitive]) != nil }
+                // 空格拆词 AND 匹配；码字段去连字符后也可搜（「823456」找「8-2-3456」）。
+                let fields = [item.code, item.code.replacingOccurrences(of: "-", with: ""),
+                              item.station, item.carrier, item.platformRaw, item.note]
+                let words = term.split(separator: " ").map(String.init)
+                let matches = words.allSatisfy { word in
+                    let needle = word.replacingOccurrences(of: "-", with: "")
+                    return fields.contains {
+                        $0.range(of: word, options: [.caseInsensitive, .widthInsensitive]) != nil
+                            || $0.replacingOccurrences(of: "-", with: "")
+                                .range(of: needle, options: [.caseInsensitive, .widthInsensitive]) != nil
+                    }
+                }
                 guard matches else { continue }
             }
             if item.isPickedUp {
@@ -146,17 +157,28 @@ struct PickupResults {
             }
             pendingCount += 1
             var station = item.station.trimmingCharacters(in: .whitespacesAndNewlines)
+            // 组键带来源前缀：真驿站叫「拼多多/短信」不与无驿站平台组碰撞；
+            // 站名归一全半角括号与连续空白，展示名保留首条原文。
+            let key: String
             if station.isEmpty {
                 station = item.platform == .other ? "短信" : item.platformRaw
+                key = "platform:" + station
+            } else {
+                let normalized = station
+                    .replacingOccurrences(of: "（", with: "(")
+                    .replacingOccurrences(of: "）", with: ")")
+                    .components(separatedBy: .whitespacesAndNewlines)
+                    .filter { !$0.isEmpty }.joined(separator: " ")
+                key = "station:" + normalized
             }
-            if let index = indexes[station] {
+            if let index = indexes[key] {
                 groups[index].items.append(item)
             } else {
-                indexes[station] = groups.count
-                groups.append(StationGroup(station: station, items: [item]))
+                indexes[key] = groups.count
+                groups.append(StationGroup(key: key, station: station, items: [item]))
             }
         }
-        if let index = indexes["短信"], index != groups.count - 1 {
+        if let index = indexes["platform:短信"], index != groups.count - 1 {
             let sms = groups.remove(at: index)
             groups.append(sms)
         }
@@ -203,7 +225,7 @@ struct PickupReminder {
 
     /// iOS 有待处理通知数量限制，先安排最近到期的档位。
     static func plan(_ items: [PickupCode], now: Date, limit: Int,
-                     minuteOfDay: Int? = nil, merge: Bool = false,
+                     minuteOfDay: Int? = nil, merge: Bool = true,
                      calendar: Calendar = .current) -> [Self] {
         guard limit > 0 else { return [] }
         var scheduled: [Self] = []
@@ -234,9 +256,12 @@ struct PickupReminder {
             var result: [Self] = []
             var positions: [String: Int] = [:]
             for reminder in input {
-                let station = reminder.item.station
+                // 空站名按平台/「短信」合并，与列表分组口径一致。
+                let station = reminder.item.station.isEmpty
+                    ? (reminder.item.platform == .other ? "短信" : reminder.item.platformRaw)
+                    : reminder.item.station
                 let key = "\(reminder.hours)|" + (acrossStations ? "*" : station)
-                guard reminder.hours != 0, acrossStations || !station.isEmpty else {
+                guard reminder.hours != 0 else {
                     result.append(reminder)
                     continue
                 }

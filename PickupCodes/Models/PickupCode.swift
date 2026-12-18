@@ -106,13 +106,14 @@ final class PickupStore: ObservableObject {
         insert(contentsOf: [item])
     }
 
-    func insert(contentsOf items: [PickupCode], onSaved: (() -> Void)? = nil) {
-        guard !items.isEmpty, !needsRecovery else { return }
+    func insert(contentsOf items: [PickupCode], onSaved: (() -> Void)? = nil,
+                onFailed: (() -> Void)? = nil) {
+        guard !items.isEmpty, !needsRecovery else { onFailed?(); return }
         var seen = Set(allRecords.map(\.uuid))
         let fresh = items.filter { seen.insert($0.uuid).inserted }
-        guard !fresh.isEmpty else { return }
+        guard !fresh.isEmpty else { onSaved?(); return }
         codes = (codes + fresh).sorted { $0.createdAt > $1.createdAt }
-        save(onSaved: onSaved)
+        save(onSaved: onSaved, onFailed: onFailed)
     }
 
     func delete(id: UUID) { delete(ids: [id]) }
@@ -182,8 +183,8 @@ final class PickupStore: ObservableObject {
         save()
     }
 
-    private func save(onSaved: (() -> Void)? = nil) {
-        guard !needsRecovery else { return }
+    private func save(onSaved: (() -> Void)? = nil, onFailed: (() -> Void)? = nil) {
+        guard !needsRecovery else { onFailed?(); return }
         let snapshot = allRecords
         let targetRevision = revision
         let url = fileURL
@@ -195,11 +196,13 @@ final class PickupStore: ObservableObject {
                 try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                 DispatchQueue.main.async { [weak self] in
                     self?.persistedRevision = targetRevision
+                    self?.storageWarning = nil
                     onSaved?()
                 }
             } catch {
                 DispatchQueue.main.async { [weak self] in
                     self?.storageWarning = "取件码未能保存，请检查设备存储空间后重试。"
+                    onFailed?()
                 }
             }
         }
@@ -218,8 +221,9 @@ final class PickupStore: ObservableObject {
     /// 只在用户明确选择从有效备份恢复时替换不可读的文件，并先保存原始字节。
     func recover(from backup: BackupService.BackupFile) throws {
         guard needsRecovery else { return }
+        // 跳过备份里的无效/重复条目，能恢复多少恢复多少，不整份陪葬。
         let records = BackupService.newRecords(from: backup, existing: [])
-        guard !records.isEmpty, records.count == backup.items.count else {
+        guard !records.isEmpty else {
             throw CocoaError(.fileReadCorruptFile)
         }
         let copy = fileURL.deletingLastPathComponent()
@@ -229,6 +233,24 @@ final class PickupStore: ObservableObject {
         encoder.dateEncodingStrategy = .iso8601
         try encoder.encode(records).write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         load()
+    }
+
+    /// 恢复页出口：先复制损坏原文件，再清空从头开始（无备份用户不被锁死）。
+    func clearAfterRecovery() throws {
+        guard needsRecovery else { return }
+        let copy = fileURL.deletingLastPathComponent()
+            .appendingPathComponent("codes-recovery-\(UUID().uuidString).json")
+        try FileManager.default.copyItem(at: fileURL, to: copy)
+        try JSONEncoder().encode([PickupCode]())
+            .write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        load()
+    }
+
+    /// 最近删除里彻底删除（连短信原文一起清掉），不可恢复。
+    func permanentlyDelete(ids: Set<UUID>) {
+        guard !ids.isEmpty, !needsRecovery else { return }
+        deleted.removeAll { ids.contains($0.uuid) }
+        save()
     }
 
     func mergeLegacy() -> Int {
@@ -252,17 +274,23 @@ final class PickupStore: ObservableObject {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             let decoded = try decoder.decode([PickupCode].self, from: data)
-            guard !decoded.contains(where: { $0.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
-                  Set(decoded.map(\.uuid)).count == decoded.count else {
-                throw CocoaError(.fileReadCorruptFile)
+            // 剔除空码/重复 UUID 的坏记录、保留其余，不整库进恢复页；
+            // 一条都救不回来才走恢复流程。
+            var seenIDs = Set<UUID>()
+            let salvaged = decoded.filter {
+                !$0.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    && seenIDs.insert($0.uuid).inserted
             }
-            let archive = PickupArchive(decoded)
-            codes = archive.active
-            deleted = archive.deleted
-            needsRecovery = false
-            persistedRevision = revision
-            if decoded.count > allRecords.count { save() }
-            return
+            guard !decoded.isEmpty && salvaged.isEmpty else {
+                let archive = PickupArchive(salvaged)
+                codes = archive.active
+                deleted = archive.deleted
+                needsRecovery = false
+                persistedRevision = revision
+                if salvaged.count < decoded.count { save() }
+                return
+            }
+            throw CocoaError(.fileReadCorruptFile)
         } catch CocoaError.fileReadNoSuchFile {
             // 只有文件不存在才尝试迁移，避免因读取失败而覆盖已有文件。
         } catch {

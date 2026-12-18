@@ -18,6 +18,8 @@ struct PickupCodeListView: View {
     @State private var isSelecting = false
     @State private var selectedIDs: Set<UUID> = []
     @State private var showingBatchDeleteConfirm = false
+    @State private var showingMarkAllConfirm = false
+    @State private var markAllIDs: Set<UUID> = []
     /// 待确认删除的目标集合（多选删除与「删除全部」共用确认弹窗）
     @State private var deleteTargetIDs: Set<UUID> = []
     @State private var selectionFeedback = 0
@@ -54,6 +56,8 @@ struct PickupCodeListView: View {
         let selectedPending = isSelecting ? results.groups.reduce(0) { total, group in
             total + group.items.lazy.filter { selectedIDs.contains($0.uuid) }.count
         } : 0
+        let selectedDone = isSelecting
+            ? results.done.lazy.filter { selectedIDs.contains($0.uuid) }.count : 0
         return Menu {
             Button {
                 showingAdd = true
@@ -86,6 +90,16 @@ struct PickupCodeListView: View {
                           systemImage: "checkmark.circle")
                 }
                 .disabled(selectedPending == 0)
+                Button {
+                    let ids = selectedIDs.intersection(results.ids)
+                    for id in ids { store.setPickedUp(id: id, pickedUp: false) }
+                    exitSelecting()
+                    feedbackTrigger += 1
+                } label: {
+                    Label("恢复待取（\(selectedDone)）",
+                          systemImage: "arrow.uturn.backward")
+                }
+                .disabled(selectedDone == 0)
                 Button(role: .destructive) {
                     requestDelete(selectedIDs.intersection(results.ids))
                 } label: {
@@ -107,7 +121,8 @@ struct PickupCodeListView: View {
                 .disabled(results.count == 0)
                 Divider()
                 Button {
-                    markPickedUp(ids: results.ids)
+                    markAllIDs = results.ids
+                    showingMarkAllConfirm = true
                 } label: {
                     Label(isFiltering ? "筛选结果标记已取" : "全部标记已取", systemImage: "checkmark.circle")
                 }
@@ -135,20 +150,21 @@ struct PickupCodeListView: View {
     var body: some View {
         let key = searchKey
         let background = codes.count >= 300 && !key.term.isEmpty
-        let cached = background && cachedSearch?.key == key ? cachedSearch?.results : nil
-        let loading = background && cached == nil
-        // 等待新结果时清空操作范围，防止批量修改上一次搜索的条目。
+        let cached = background ? cachedSearch?.results : nil
+        let loading = background && cachedSearch?.key != key
+        // 搜索中保留上一帧结果不整页闪菊花；菜单批量项在 loading 期禁用防误伤。
         let results = cached ?? PickupResults(loading ? [] : codes, query: key.term, status: key.status, platform: key.platform)
         return NavigationStack {
             ZStack {
                 AppBackground()
                 VStack(spacing: 0) {
                     listHeader(results)
-                    if loading {
+                    if loading && cached == nil {
                         ProgressView("搜索中…")
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         pickupList(results)
+                            .opacity(loading ? 0.55 : 1)
                     }
                 }
             }
@@ -162,7 +178,7 @@ struct PickupCodeListView: View {
                 // 右上角只有一个「…」菜单按钮，玻璃圆与 morph
                 // 展开全部交给 iOS 26 系统工具栏。
                 ToolbarItem(placement: .primaryAction) {
-                    actionsMenu(results)
+                    actionsMenu(results).disabled(loading)
                 }
             }
             .confirmationDialog("删除 \(deleteTargetIDs.count) 条取件码？",
@@ -175,7 +191,23 @@ struct PickupCodeListView: View {
                     deleteTargetIDs = []
                 }
             } message: {
-                Text("移入最近删除，30 天内可恢复。")
+                let doneCount = codes.filter {
+                    deleteTargetIDs.contains($0.uuid) && $0.isPickedUp
+                }.count
+                Text(doneCount > 0
+                     ? "含已取件 \(doneCount) 条。移入最近删除，30 天内可恢复。"
+                     : "移入最近删除，30 天内可恢复。")
+            }
+            .confirmationDialog("标记 \(markAllIDs.count) 条为已取？",
+                                isPresented: $showingMarkAllConfirm,
+                                titleVisibility: .visible) {
+                Button("标记已取") {
+                    markPickedUp(ids: markAllIDs)
+                    markAllIDs = []
+                }
+                Button("取消", role: .cancel) { markAllIDs = [] }
+            } message: {
+                Text("标记后可在已取件组里批量恢复待取。")
             }
             .fullScreenCover(item: $stationSession) { group in
                 StationPickupView(group: group)
@@ -208,14 +240,17 @@ struct PickupCodeListView: View {
                 cachedSearch = (key, matches)
             }
             .onChangeCompat(of: store.revision) { _ in
-                if isSelecting { selectedIDs.removeAll() }
+                // 后台导入等数据变化只剔除已不存在的勾选，不清空用户已选。
+                if isSelecting {
+                    selectedIDs.formIntersection(Set(codes.map(\.uuid)))
+                }
                 if codes.isEmpty {
                     exitSelecting()
                     searchText = ""
                     platformFilter = nil
                     statusFilter = .all
                 }
-                if !clipboardCandidates.isEmpty {
+                if !clipboardCandidates.isEmpty && !isSelecting {
                     clipboardCandidates = AutoImport.reviewCandidates(clipboardCandidates, existing: codes)
                 }
             }
@@ -311,6 +346,18 @@ struct PickupCodeListView: View {
                 }
             }
 
+            if results.pendingCount == 0 && !doneItems.isEmpty && !isFiltering {
+                Section {
+                    Label("全部取完，没有待取件", systemImage: "checkmark.circle.fill")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Color(red: 0.35, green: 0.55, blue: 0.43))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 18)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+            }
+
             // 待取按驿站分组，去一趟同站一次取完
             ForEach(groups) { group in
                 Section {
@@ -323,14 +370,15 @@ struct PickupCodeListView: View {
                     }
                 } header: {
                     HStack(spacing: 6) {
-                        Button { stationSession = group } label: {
+                        Button { stationSession = fullStationGroup(group) } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: group.station == "短信"
                                   ? "message" : "building.2")
                                 Text("\(group.station)（\(group.items.count)）")
                                     .foregroundStyle(.secondary)
+                                    .lineLimit(1)
                             }
-                            .frame(minHeight: 36)
+                            .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -342,10 +390,10 @@ struct PickupCodeListView: View {
                             groupSelectButton(name: group.station,
                                               items: group.items)
                         } else {
-                            Button { stationSession = group } label: {
+                            Button { stationSession = fullStationGroup(group) } label: {
                                 Label("到站取件", systemImage: "rectangle.stack")
                                     .foregroundStyle(AppPalette.accent)
-                                    .frame(minHeight: 36)
+                                    .frame(minHeight: 44)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -387,7 +435,7 @@ struct PickupCodeListView: View {
                                         .font(.caption2.weight(.bold))
                                 }
                             }
-                            .frame(minHeight: 36)
+                            .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -486,7 +534,7 @@ struct PickupCodeListView: View {
             Text(title)
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 12)
-                .padding(.vertical, 7)
+                .padding(.vertical, 11)
                 .foregroundStyle(Color.primary)
                 .background(selected ? AppPalette.accent.opacity(0.18) : AppPalette.badge,
                             in: Capsule())
@@ -532,6 +580,15 @@ struct PickupCodeListView: View {
                     .padding(.vertical, 4)
             }
             .glassButton(prominent: true, tint: AppPalette.accent)
+            if !store.deleted.isEmpty {
+                Button {
+                    showingTrash = true
+                } label: {
+                    Label("最近删除有 \(store.deleted.count) 条可恢复",
+                          systemImage: "trash.circle")
+                }
+                .glassButton(tint: AppPalette.accent)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 56)
@@ -665,6 +722,30 @@ struct PickupCodeListView: View {
                             : "全选\(name)全部取件码")
     }
 
+    /// 到站取件始终出示该站全部待取件，不受当前搜索/筛选子集影响，
+    /// 避免取完子集误以为本站已完成。
+    private func fullStationGroup(
+        _ group: PickupResults.StationGroup
+    ) -> PickupResults.StationGroup {
+        let items = codes.filter { item in
+            guard !item.isPickedUp else { return false }
+            let station = item.station.trimmingCharacters(in: .whitespacesAndNewlines)
+            if group.key.hasPrefix("platform:") {
+                return station.isEmpty
+                    && (item.platform == .other ? "短信" : item.platformRaw) == group.station
+            }
+            let normalized = station
+                .replacingOccurrences(of: "（", with: "(")
+                .replacingOccurrences(of: "）", with: ")")
+                .components(separatedBy: .whitespacesAndNewlines)
+                .filter { !$0.isEmpty }.joined(separator: " ")
+            return "station:" + normalized == group.key
+        }
+        return PickupResults.StationGroup(
+            key: group.key, station: group.station,
+            items: items.isEmpty ? group.items : items)
+    }
+
     private func markPickedUp(ids: Set<UUID>) {
         guard !ids.isEmpty else { return }
         withAnimation(reduceMotion ? nil : .pickupSpring) {
@@ -708,8 +789,9 @@ struct PickupCodeListView: View {
             guard checkingClipboard == count else { return }
             checkingClipboard = nil
             guard UIPasteboard.general.changeCount == count else { checkClipboard(); return }
-            AutoImport.markClipboardChecked()
+            // 读到非空文本后才标记已查：拒绝粘贴/读空时下次进前台还能重试。
             guard mightContain, let text = UIPasteboard.general.string, !text.isEmpty else { return }
+            AutoImport.markClipboardChecked()
             DispatchQueue.global(qos: .userInitiated).async {
                 let fingerprint = AutoImport.fingerprint(of: text)
                 guard !AutoImport.isImported(fingerprint: fingerprint),
@@ -735,7 +817,7 @@ struct PickupCodeListView: View {
             Label("自动识别到取件码", systemImage: "wand.and.stars")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(AppPalette.accent)
-            ForEach(clipboardCandidates) { candidate in
+            ForEach(Array(clipboardCandidates.prefix(3))) { candidate in
                 HStack(spacing: 10) {
                     PlatformIconView(platform: candidate.platform,
                                      station: candidate.station,
@@ -753,6 +835,10 @@ struct PickupCodeListView: View {
                     }
                     Spacer()
                 }
+            }
+            if clipboardCandidates.count > 3 {
+                Text("共 \(clipboardCandidates.count) 条，点下方核对全部")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing: 10) {
                 Button {

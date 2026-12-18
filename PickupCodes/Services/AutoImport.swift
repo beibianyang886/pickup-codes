@@ -131,7 +131,8 @@ enum AutoImport {
                        rawText: String,
                        into store: PickupStore,
                        keepDuplicates: Bool = false,
-                       onSaved: ((Int) -> Void)? = nil) -> Int {
+                       onSaved: ((Int) -> Void)? = nil,
+                       onFailed: (() -> Void)? = nil) -> Int {
         var newItems: [PickupCode] = []
         let candidates = keepDuplicates ? parsedList : newCandidates(parsedList, existing: store.codes)
         for parsed in candidates {
@@ -146,10 +147,10 @@ enum AutoImport {
         }
         let count = newItems.count
         guard count > 0 else { return 0 }
-        store.insert(contentsOf: newItems) {
+        store.insert(contentsOf: newItems, onSaved: {
             if !rawText.isEmpty { markImported(fingerprint: fingerprint(of: rawText)) }
             onSaved?(count)
-        }
+        }, onFailed: onFailed)
         return count
     }
 
@@ -209,11 +210,16 @@ enum AutoImport {
            code.rangeOfCharacter(from: .controlCharacters) == nil {
             let platform = value("platform")
                 .flatMap { PickupPlatform(rawValue: $0) } ?? .other
+            func capped(_ name: String, _ limit: Int) -> String {
+                String((value(name) ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .prefix(limit))
+            }
             let parsed = ParsedPickup(code: code,
-                                      station: value("station")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
-                                      carrier: value("carrier") ?? "",
+                                      station: capped("station", 64),
+                                      carrier: capped("carrier", 32),
                                       platform: platform,
-                                      note: value("note") ?? "")
+                                      note: capped("note", 128))
             return ([parsed], "")
         }
         return ([], "")

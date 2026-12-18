@@ -51,14 +51,20 @@ final class ThemeStore: ObservableObject {
         return Color(uiColor: UIColor { traits in
             let base = UIColor(red: rgb.red, green: rgb.green,
                                blue: rgb.blue, alpha: 1)
-            guard traits.userInterfaceStyle == .dark else { return base }
-            // 深色模式：过暗的颜色提亮到亮度下限，避免看不清
             var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
             guard base.getHue(&h, saturation: &s, brightness: &v, alpha: &a)
             else { return base }
+            if traits.userInterfaceStyle == .dark {
+                // 深色模式：过暗提亮到下限；过亮压饱和，白字按钮仍可读。
+                return UIColor(hue: h,
+                               saturation: min(s, 0.85),
+                               brightness: min(max(v, 0.78), 0.92),
+                               alpha: 1)
+            }
+            // 浅色模式：过浅压暗到上限，避免白底上选到不可读。
             return UIColor(hue: h,
-                           saturation: min(s, 0.85),
-                           brightness: max(v, 0.78),
+                           saturation: max(s, 0.35),
+                           brightness: min(v, 0.72),
                            alpha: 1)
         })
     }
@@ -71,9 +77,9 @@ final class ThemeStore: ObservableObject {
 
     private static func hex(red: CGFloat, green: CGFloat, blue: CGFloat) -> String {
         String(format: "%02X%02X%02X",
-               Int((red * 255).rounded()),
-               Int((green * 255).rounded()),
-               Int((blue * 255).rounded()))
+               Int((min(max(red, 0), 1) * 255).rounded()),
+               Int((min(max(green, 0), 1) * 255).rounded()),
+               Int((min(max(blue, 0), 1) * 255).rounded()))
     }
 
     private static func rgb(fromHex hex: String)
@@ -188,7 +194,7 @@ struct ThemeView: View {
                     .foregroundStyle(AppPalette.accent)
                 Spacer()
             }
-            Text("按钮、选中标签、图标与链接都会跟随强调色；深色模式下过暗的颜色会自动提亮。")
+            Text("按钮、选中标签、图标与链接都会跟随强调色；过浅或过暗的颜色会自动调整到可读范围。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

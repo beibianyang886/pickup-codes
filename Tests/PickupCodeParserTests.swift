@@ -80,6 +80,29 @@ enum PickupCodeParserTests {
         check("不存错配原文", PickupCodeParser.rawText(for:"111111", station:"", in:verification).isEmpty)
         check("不存混合验证码", PickupCodeParser.parse("取件码 111111，验证码 234567")?.rawText == "")
         check("数学减号", PickupCodeParser.parse("顺丰取件码为 8−2−3456，请凭码取件。")?.code == "8-2-3456")
+        // build-132 实测：截图 OCR 在「取」字处换行，京东快递柜纯数字码漏识别。
+        let screenshotOCR = """
+        信息
+        【菜鸟驿站】您的圆通包裹已到幸福路菜鸟驿站，
+        取件码为6-1-1024，请凭码取件。
+        【菜鸟驿站】您的中通包裹已到幸福路菜鸟驿站，
+        取件码为6-2-2048，请凭码取件。
+        【菜鸟驿站】您的韵达包裹已到幸福路菜鸟驿站，
+        取件码为6-3-4096，请凭码取件。
+        【京东快递】您的京东包裹已存入京东快递柜，取
+        件码：246810，请凭码开柜。
+        【多多驿站】您的极兔包裹已到达多多驿站（幸福
+        路店），提货码：B-2-3456，请及时领取。
+        【验证码】您的验证码为778899，5分钟内有效，
+        请勿泄露。
+        """
+        let screenshotParsed = PickupCodeParser.parseAll(screenshotOCR)
+        check("截图OCR六条识别五条", screenshotParsed.map(\.code) == ["6-1-1024", "6-2-2048", "6-3-4096", "246810", "B-2-3456"])
+        check("截图OCR京东平台与快递柜", screenshotParsed.first { $0.code == "246810" }?.platform == .jd
+              && screenshotParsed.first { $0.code == "246810" }?.station == "京东快递柜")
+        check("截图OCR验证码不误报", !screenshotParsed.contains { $0.code == "778899" })
+        check("OCR标签换行拆字", PickupCodeParser.parse("【京东快递】包裹已存入京东快递柜，取件\n码：246810，请凭码开柜。")?.code == "246810")
+        check("OCR标签空格拆字", PickupCodeParser.parse("【京东快递】包裹已存入京东快递柜，取 件 码：246810，请凭码开柜。")?.station == "京东快递柜")
         print("\(checks - failures)/\(checks) 项检查通过")
         if failures > 0 { exit(1) }
     }

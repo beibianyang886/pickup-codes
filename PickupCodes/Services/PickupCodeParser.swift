@@ -80,7 +80,36 @@ enum PickupCodeParser {
     /// 多条短信拼在一起（整块复制）时必须逐条分段解析：驿站/快递/平台
     /// 各算各的，不能拿整段算出的一组信息套到所有码上（曾导致 6 条
     /// 测试短信全被识别成同一平台、驿站名串行）。
-    static func parseAll(_ text: String) -> [ParsedPickup] {
+    /// 截图 OCR 按视觉行输出，中文词常被换行或空格拆开（如「取\n件码：246810」
+    /// 「取 件 码」），标签正则要求连写会漏识别纯数字码。解析前去掉汉字之间的
+    /// 空白；标点、数字、字母两侧的空白保留，不影响分段与原文形态。
+    private static func normalizeOCRSpacing(_ text: String) -> String {
+        func isCJK(_ character: Character) -> Bool {
+            character.unicodeScalars.allSatisfy {
+                (0x4E00...0x9FFF).contains($0.value) || (0x3400...0x4DBF).contains($0.value)
+            }
+        }
+        var result = ""
+        var pendingWhitespace = ""
+        for character in text {
+            if character.isWhitespace {
+                pendingWhitespace.append(character)
+                continue
+            }
+            if !pendingWhitespace.isEmpty {
+                let previous = result.last
+                if !(previous.map(isCJK) == true && isCJK(character)) {
+                    result += pendingWhitespace
+                }
+                pendingWhitespace = ""
+            }
+            result.append(character)
+        }
+        return result + pendingWhitespace
+    }
+
+    static func parseAll(_ rawText: String) -> [ParsedPickup] {
+        let text = normalizeOCRSpacing(rawText)
         // 先按明确的短信边界拆分，避免同码不同站被提前合并，
         // 也避免从其他短信借用取件上下文（例如把验证码识别成柜码）。
         if let headers = headerSegments(of: text) {

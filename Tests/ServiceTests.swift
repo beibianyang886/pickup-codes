@@ -9,6 +9,13 @@ struct ServiceTests {
             precondition(value, name)
             checks += 1
         }
+        let project = try String(contentsOfFile: "PickupCodes.xcodeproj/project.pbxproj", encoding: .utf8)
+        let definitions = project.split(separator: "\n").compactMap { line -> String? in
+            guard line.contains(" = {"), let token = line.split(whereSeparator: \.isWhitespace).first,
+                  token.count == 24, token.allSatisfy(\.isHexDigit) else { return nil }
+            return String(token)
+        }
+        check(!definitions.isEmpty && Set(definitions).count == definitions.count, "工程对象标识唯一")
         let plist = try PropertyListSerialization.propertyList(
             from: Data(contentsOf: URL(fileURLWithPath: "PickupCodes/Info.plist")),
             format: nil) as! [String: Any]

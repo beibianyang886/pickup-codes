@@ -84,6 +84,7 @@ struct ImportReviewView: View {
                         TextField("驿站或快递柜", text: $drafts[index].station)
                         TextField("快递公司", text: $drafts[index].carrier)
                         TextField("备注", text: $drafts[index].note)
+                        DeadlinePicker(date: $drafts[index].freeUntil)
                         Picker("平台", selection: $drafts[index].platform) {
                             ForEach(PickupPlatform.allCases) { Text($0.rawValue).tag($0) }
                         }

@@ -1,0 +1,114 @@
+import Foundation
+
+/// 用户确认的别名仅影响分组，不改写原始驿站名或合并包裹。
+struct StationAliases: Equatable {
+    static let preference = "station.alias.v1"
+    var names: [String: String] = [:]
+
+    static func load() -> Self {
+        Self(names: UserDefaults.standard.dictionary(forKey: preference) as? [String: String] ?? [:])
+    }
+
+    func name(_ original: String) -> String {
+        guard !names.isEmpty, !original.isEmpty else { return original }
+        return names[PickupCode.normalizedStation(original)] ?? original
+    }
+
+    func projected(_ item: PickupCode) -> PickupCode {
+        var copy = item
+        copy.station = name(item.station)
+        return copy
+    }
+
+    mutating func assign(_ sources: [String], to destination: String) {
+        let label = destination.trimmingCharacters(in: .whitespacesAndNewlines)
+        let target = PickupCode.normalizedStation(label)
+        guard !target.isEmpty else { return }
+        let keys = Set(sources.map(PickupCode.normalizedStation)).subtracting([""])
+        // 合并已命名组时拍平映射，保留每个原始门店的独立解绑能力。
+        let original = names
+        names.removeValue(forKey: target)
+        for (key, value) in original where key != target && keys.contains(PickupCode.normalizedStation(value)) {
+            names[key] = label
+        }
+        for key in keys where key != target { names[key] = label }
+    }
+
+    static func signature(_ name: String) -> String {
+        var result = PickupCode.normalizedStation(name)
+        for word in ["菜鸟驿站", "妈妈驿站", "兔喜生活", "多多驿站", "快递超市", "快递代收点", "驿站", "(", ")", " "] {
+            result = result.replacingOccurrences(of: word, with: "")
+        }
+        if result.hasSuffix("店") { result.removeLast() }
+        return result
+    }
+}
+
+enum PickupOrder: String, CaseIterable {
+    case smart = "优先到期"
+    case newest = "最新入库"
+    case oldest = "最早入库"
+    case station = "驿站名称"
+
+    func precedes(_ a: PickupCode, _ b: PickupCode) -> Bool {
+        if a.pinned != b.pinned { return a.pinned }
+        if self == .smart, a.freeUntil != b.freeUntil {
+            return (a.freeUntil ?? .distantFuture) < (b.freeUntil ?? .distantFuture)
+        }
+        if self == .station && a.station != b.station {
+            return a.station.localizedStandardCompare(b.station) == .orderedAscending
+        }
+        return self == .oldest ? a.createdAt < b.createdAt : a.createdAt > b.createdAt
+    }
+}
+
+enum LockerDeadline {
+    /// 仅识别带明确日期的免费保管截止时间。相对时长需用户指定起算时刻。
+    static func detect(_ text: String, now: Date = Date(), calendar: Calendar = .current) -> Date? {
+        let input = text.folding(options: .widthInsensitive, locale: nil)
+        let pattern = #"(?:免费(?:保管|存放|保存|寄存)?(?:期)?(?:截止至|截至|到期时间|截止|至|到)|收费开始时间)[为是: ]*(?:(\d{4})[年/-])?(\d{1,2})[月/-](\d{1,2})日?\s*(\d{1,2}):(\d{2})(?!\d)"#
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let match = re.firstMatch(in: input, range: NSRange(input.startIndex..., in: input)) else { return nil }
+        func number(_ i: Int) -> Int? {
+            Range(match.range(at: i), in: input).flatMap { Int(input[$0]) }
+        }
+        guard let month = number(2), let day = number(3), let hour = number(4), let minute = number(5) else { return nil }
+        var year = number(1) ?? calendar.component(.year, from: now)
+        if number(1) == nil && month == 1 && calendar.component(.month, from: now) == 12 { year += 1 }
+        let parts = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)
+        guard parts.isValidDate(in: calendar), let date = calendar.date(from: parts),
+              date >= now.addingTimeInterval(-86400), date < now.addingTimeInterval(366 * 86400) else { return nil }
+        return date
+    }
+}
+
+struct PickupShare: Identifiable {
+    let id = UUID()
+    let items: [PickupCode]
+
+    /// 仅把待取码、网点和快递公司写入分享内容。
+    init(_ source: [PickupCode]) {
+        items = source.filter { !$0.isPickedUp && $0.deletedAt == nil }
+    }
+
+    static func safe(_ text: String) -> String {
+        text.split(whereSeparator: \.isNewline).joined(separator: " ")
+            .replacingOccurrences(of: #"1[3-9]\d{9}"#, with: "••••", options: .regularExpression)
+    }
+
+    var text: String {
+        var labels: [String] = []
+        var seen = Set<String>()
+        let groups = Dictionary(grouping: items) { item -> String in
+            let key = item.stationGroupKey
+            if seen.insert(key).inserted { labels.append(key) }
+            return key
+        }
+        return labels.compactMap { label -> String? in
+            guard let rows = groups[label], let first = rows.first else { return nil }
+            let title = Self.safe(first.station.isEmpty ? first.platformRaw : first.station)
+            let codes = rows.map { [Self.safe($0.carrier), Self.safe($0.code)].filter { !$0.isEmpty }.joined(separator: "  ") }
+            return "\(title) · \(rows.count) 件\n" + codes.joined(separator: "\n")
+        }.joined(separator: "\n\n")
+    }
+}

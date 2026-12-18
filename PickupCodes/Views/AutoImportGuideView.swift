@@ -109,7 +109,7 @@ struct AutoImportGuideView: View {
     private var whyCard: some View {
         card(icon: "lock.shield",
              title: "为什么不能直接读短信",
-             body: "iOS 沙盒禁止第三方 App 读取短信收件箱，任何 App 都做不到。复制识别 + 快捷指令自动化是目前最接近全自动的方案，短信内容只在本机解析，不上传。") {
+             body: "iOS 沙盒禁止第三方 App 读取短信收件箱，任何 App 都做不到。复制识别和快捷指令默认在本机解析。若主动开启云端 AI，规则和本机解析失败时可能将短信发给所选服务。截图识别仅在本机进行。") {
             EmptyView()
         }
     }

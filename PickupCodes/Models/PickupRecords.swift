@@ -26,6 +26,8 @@ struct PickupCode: Codable, Identifiable, Equatable, Hashable {
     /// nil 为正常记录，旧版 JSON 自动兼容。
     var deletedAt: Date?
     var snoozedUntil: Date?
+    var pinned = false
+    var freeUntil: Date?
 
     var platform: PickupPlatform {
         get { PickupPlatform(rawValue: platformRaw) ?? .other }
@@ -41,7 +43,7 @@ struct PickupCode: Codable, Identifiable, Equatable, Hashable {
          isPickedUp: Bool = false,
          pickedUpAt: Date? = nil,
          note: String = "",
-         rawText: String = "") {
+         rawText: String = "", freeUntil: Date? = nil) {
         self.uuid = uuid
         self.code = code
         self.station = station
@@ -52,6 +54,7 @@ struct PickupCode: Codable, Identifiable, Equatable, Hashable {
         self.pickedUpAt = pickedUpAt
         self.note = note
         self.rawText = rawText
+        self.freeUntil = freeUntil
     }
 
     // 容错解码：旧备份 / 未来字段缺失时给默认值，不整批失败。
@@ -68,6 +71,8 @@ struct PickupCode: Codable, Identifiable, Equatable, Hashable {
         pickedUpAt = try c.decodeIfPresent(Date.self, forKey: .pickedUpAt)
         note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
         snoozedUntil = try c.decodeIfPresent(Date.self, forKey: .snoozedUntil)
+        pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+        freeUntil = try c.decodeIfPresent(Date.self, forKey: .freeUntil)
         deletedAt = try c.decodeIfPresent(Date.self, forKey: .deletedAt)
         rawText = try c.decodeIfPresent(String.self, forKey: .rawText) ?? ""
     }
@@ -142,7 +147,8 @@ struct PickupResults {
         return result
     }
 
-    init(_ items: [PickupCode], query: String, status: StatusFilter, platform: PickupPlatform?) {
+    init(_ items: [PickupCode], query: String, status: StatusFilter, platform: PickupPlatform?,
+         aliases: StationAliases = StationAliases(), order: PickupOrder? = nil) {
         let words = query.split(whereSeparator: \.isWhitespace).map { token in
             let word = String(token).folding(options: .widthInsensitive, locale: nil)
             let compact = word.filter { !"-−‐‑–—".contains($0) }
@@ -163,7 +169,7 @@ struct PickupResults {
                         }
                         return field.range(of: word, options: [.caseInsensitive, .widthInsensitive]) != nil
                     }
-                    if contains(item.code) || contains(item.station) || contains(item.carrier)
+                    if contains(item.code) || contains(item.station) || (!aliases.names.isEmpty && contains(aliases.name(item.station))) || contains(item.carrier)
                         || contains(item.platformRaw) || contains(item.note) { return true }
                     guard !compact.isEmpty, compact.contains(where: \.isNumber) else { return false }
                     return item.code.filter { !"-－−‐‑–—".contains($0) }
@@ -176,6 +182,7 @@ struct PickupResults {
                 continue
             }
             pendingCount += 1
+            let item = aliases.projected(item)
             var station = item.station.trimmingCharacters(in: .whitespacesAndNewlines)
             let key = item.stationGroupKey
             if station.isEmpty { station = item.platform == .other ? "短信" : item.platformRaw }
@@ -186,7 +193,10 @@ struct PickupResults {
                 groups.append(StationGroup(key: key, station: station, items: [item]))
             }
         }
-        if let index = indexes["platform:短信"], index != groups.count - 1 {
+        if let order {
+            for i in groups.indices { groups[i].items.sort(by: order.precedes) }
+            groups.sort { order.precedes($0.items[0], $1.items[0]) }
+        } else if let index = indexes["platform:短信"], index != groups.count - 1 {
             let sms = groups.remove(at: index)
             groups.append(sms)
         }
@@ -235,7 +245,7 @@ struct PickupReminder {
     /// iOS 有待处理通知数量限制，先安排最近到期的档位。
     static func plan(_ items: [PickupCode], now: Date, limit: Int,
                      minuteOfDay: Int? = nil, merge: Bool = true,
-                     calendar: Calendar = .current, pendingGroups: [String: Date] = [:]) -> [Self] {
+                     calendar: Calendar = .current, deadlineMinutes: Int = 60, pendingGroups: [String: Date] = [:]) -> [Self] {
         guard limit > 0 else { return [] }
         var scheduled: [Self] = []
         for item in items where !item.isPickedUp {
@@ -257,6 +267,14 @@ struct PickupReminder {
                     scheduled.append(Self(item: item, hours: hours, date: date))
                 }
             }
+            if let deadline = item.freeUntil, deadlineMinutes > 0 {
+                let warning = deadline.addingTimeInterval(-Double(deadlineMinutes * 60))
+                if warning > now {
+                    scheduled.append(Self(item: item, hours: -1, date: warning))
+                } else if deadline > now {
+                    scheduled.append(Self(item: item, hours: -2, date: deadline))
+                }
+            }
             if let date = item.snoozedUntil, date > now {
                 scheduled.append(Self(item: item, hours: 0, date: date))
             }
@@ -275,7 +293,7 @@ struct PickupReminder {
                 // 空站名按平台/「短信」合并，与列表分组口径一致。
                 let station = reminder.item.stationGroupKey
                 let key = "\(reminder.hours)|" + (acrossStations ? "*" : station)
-                guard reminder.hours != 0 else {
+                guard reminder.hours > 0 else {
                     result.append(reminder)
                     continue
                 }

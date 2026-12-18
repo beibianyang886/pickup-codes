@@ -129,6 +129,14 @@ enum AutoImport {
         }
     }
 
+    static func screenshotCandidates(_ hits: [ParsedPickup]) -> [ParsedPickup] {
+        reviewCandidates(hits, existing: []).map { item in
+            var copy = item
+            copy.rawText = ""
+            return copy
+        }
+    }
+
     /// 已取记录不阻止下次使用相同的码。
     static func newCandidates(_ items: [ParsedPickup], existing: [PickupCode]) -> [ParsedPickup] {
         guard !items.isEmpty else { return [] }
@@ -155,7 +163,7 @@ enum AutoImport {
                                        carrier: parsed.carrier,
                                        platform: parsed.platform,
                                        note: parsed.note,
-                                       rawText: ownRawText))
+                                       rawText: ownRawText, freeUntil: parsed.freeUntil))
         }
         let count = newItems.count
         guard count > 0 else { return 0 }
@@ -221,7 +229,12 @@ enum AutoImport {
     /// `pickupcodes://import?code=8-2-3456&station=菜鸟驿站&carrier=中通&platform=淘宝/菜鸟`
     /// 返回 (解析结果, 原始文本)；不是本 App 的导入链接返回 nil。
     static func parseImportURL(_ url: URL) -> (parsed: [ParsedPickup], rawText: String)? {
-        guard url.scheme == "pickupcodes", url.host == "import" else { return nil }
+        #if PICKUP_BETA
+        let scheme = "pickupcodes-beta"
+        #else
+        let scheme = "pickupcodes"
+        #endif
+        guard url.scheme == scheme, url.host == "import" else { return nil }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems ?? []
         func value(_ name: String) -> String? {

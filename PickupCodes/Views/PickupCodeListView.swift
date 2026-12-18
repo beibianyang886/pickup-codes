@@ -7,6 +7,9 @@ struct PickupCodeListView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var stationSession: PickupResults.StationGroup?
+    @State private var shareBatch: PickupShare?
+    @State private var editing: PickupCode?
+    @AppStorage("beta.pickupOrder") private var order: PickupOrder = .smart
     @State private var showingTrash = false
     @State private var showingAdd = false
     @State private var review: ImportBatch?
@@ -30,17 +33,19 @@ struct PickupCodeListView: View {
     @State private var platformFilter: PickupPlatform?
     private struct SearchKey: Equatable {
         let revision: Int
+        let aliases: StationAliases
+        let order: PickupOrder
         let term: String
         let status: StatusFilter
         let platform: PickupPlatform?
 
         nonisolated func search(_ snapshot: [PickupCode]) async -> PickupResults {
-            PickupResults(snapshot, query: term, status: status, platform: platform)
+            PickupResults(snapshot, query: term, status: status, platform: platform, aliases: aliases, order: order)
         }
     }
     @State private var cachedSearch: (key: SearchKey, results: PickupResults)?
     private var searchKey: SearchKey {
-        SearchKey(revision: store.revision, term: searchText.trimmingCharacters(in: .whitespacesAndNewlines),
+        SearchKey(revision: store.revision, aliases: store.aliases, order: order, term: searchText.trimmingCharacters(in: .whitespacesAndNewlines),
                   status: statusFilter, platform: platformFilter)
     }
     /// 已取归档区默认折叠
@@ -64,6 +69,18 @@ struct PickupCodeListView: View {
             } label: {
                 Label("添加取件码", systemImage: "plus")
             }
+            Menu {
+                Picker("待取排序", selection: $order) {
+                    ForEach(PickupOrder.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+            } label: { Label("排序 · \(order.rawValue)", systemImage: "arrow.up.arrow.down") }
+            Button {
+                let pending = results.groups.flatMap(\.items)
+                shareBatch = PickupShare(isSelecting ? pending.filter { selectedIDs.contains($0.uuid) } : pending)
+            } label: {
+                Label(isSelecting ? "分享选中的待取码" : "分享当前待取码", systemImage: "square.and.arrow.up")
+            }
+            .disabled(isSelecting ? selectedPending == 0 : results.pendingCount == 0)
             Button { showingTrash = true } label: {
                 Label("最近删除", systemImage: "trash.circle")
             }
@@ -92,7 +109,9 @@ struct PickupCodeListView: View {
                 .disabled(selectedPending == 0)
                 Button {
                     let ids = selectedIDs.intersection(results.ids)
-                    for id in ids { store.setPickedUp(id: id, pickedUp: false) }
+                    store.perform("已恢复待取", ids: ids) {
+                        store.markPickedUp(ids: ids, pickedUp: false)
+                    }
                     exitSelecting()
                     feedbackTrigger += 1
                 } label: {
@@ -153,7 +172,7 @@ struct PickupCodeListView: View {
         let cached = background ? cachedSearch?.results : nil
         let loading = background && cachedSearch?.key != key
         // 搜索中保留上一帧结果不整页闪菊花；菜单批量项在 loading 期禁用防误伤。
-        let results = cached ?? PickupResults(loading ? [] : codes, query: key.term, status: key.status, platform: key.platform)
+        let results = cached ?? PickupResults(loading ? [] : codes, query: key.term, status: key.status, platform: key.platform, aliases: key.aliases, order: key.order)
         return NavigationStack {
             ZStack {
                 AppBackground()
@@ -164,6 +183,7 @@ struct PickupCodeListView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         pickupList(results)
+                            .disabled(loading)
                             .opacity(loading ? 0.55 : 1)
                     }
                 }
@@ -181,6 +201,9 @@ struct PickupCodeListView: View {
                     actionsMenu(results).disabled(loading)
                 }
             }
+            .safeAreaInset(edge: .bottom) { undoBar }
+            .sheet(item: $shareBatch) { PickupShareView(batch: $0) }
+            .sheet(item: $editing) { AddPickupCodeView(editing: $0) }
             .confirmationDialog("删除 \(deleteTargetIDs.count) 条取件码？",
                                 isPresented: $showingBatchDeleteConfirm,
                                 titleVisibility: .visible) {
@@ -390,6 +413,11 @@ struct PickupCodeListView: View {
                             groupSelectButton(name: group.station,
                                               items: group.items)
                         } else {
+                            Button { shareBatch = PickupShare(group.items) } label: {
+                                Image(systemName: "square.and.arrow.up").frame(width: 38, height: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("分享本组待取码")
                             Button { stationSession = fullStationGroup(group) } label: {
                                 Label("到站取件", systemImage: "rectangle.stack")
                                     .foregroundStyle(AppPalette.accent)
@@ -412,8 +440,9 @@ struct PickupCodeListView: View {
                                     leadingIcon: "arrow.uturn.backward",
                                     leadingTint: AppPalette.accent) {
                                 withAnimation(reduceMotion ? nil : .pickupSpring) {
-                                    store.setPickedUp(id: item.uuid,
-                                                      pickedUp: false)
+                                    store.perform("已恢复待取", ids: [item.uuid]) {
+                                        store.setPickedUp(id: item.uuid, pickedUp: false)
+                                    }
                                 }
                                 feedbackTrigger += 1
                             }
@@ -625,6 +654,7 @@ struct PickupCodeListView: View {
                 } label: {
                     PickupCodeRow(item: item)
                 }
+                .contextMenu { quickActions(item) }
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button {
                         requestDelete([item.uuid])
@@ -649,6 +679,53 @@ struct PickupCodeListView: View {
         .transition(reduceMotion ? .opacity : .asymmetric(
             insertion: .move(edge: .top).combined(with: .opacity),
             removal: .move(edge: .leading).combined(with: .opacity)))
+    }
+
+    @ViewBuilder
+    private var undoBar: some View {
+        if let entry = store.recentAction {
+            HStack {
+                Label(entry.label, systemImage: "checkmark.circle")
+                Spacer()
+                Button("撤销") { store.undoRecent() }.fontWeight(.semibold)
+            }
+            .font(.subheadline)
+            .padding(.horizontal, 18).frame(minHeight: 48)
+            .background(.regularMaterial, in: Capsule())
+            .padding(.horizontal, 18).padding(.bottom, 8)
+        }
+    }
+
+    @ViewBuilder
+    private func quickActions(_ item: PickupCode) -> some View {
+        Button { UIPasteboard.general.string = item.code; feedbackTrigger += 1 } label: {
+            Label("复制取件码", systemImage: "doc.on.doc")
+        }
+        Button { editing = store.item(id: item.uuid) } label: {
+            Label("编辑与截止时间", systemImage: "pencil")
+        }
+        if !item.isPickedUp {
+            Button {
+                store.perform(item.pinned ? "已取消置顶" : "已置顶", ids: [item.uuid]) {
+                    store.update(id: item.uuid) { $0.pinned.toggle() }
+                }
+            } label: {
+                Label(item.pinned ? "取消置顶" : "置顶", systemImage: item.pinned ? "pin.slash" : "pin")
+            }
+            Button { shareBatch = PickupShare([item]) } label: {
+                Label("分享", systemImage: "square.and.arrow.up")
+            }
+        }
+        Button {
+            store.perform(item.isPickedUp ? "已恢复待取" : "已标记取件", ids: [item.uuid]) {
+                store.togglePickedUp(id: item.uuid)
+            }
+        } label: {
+            Label(item.isPickedUp ? "恢复待取" : "标记已取", systemImage: "checkmark.circle")
+        }
+        Button(role: .destructive) { requestDelete([item.uuid]) } label: {
+            Label("删除", systemImage: "trash")
+        }
     }
 
     // MARK: - 多选 / 全选
@@ -727,20 +804,9 @@ struct PickupCodeListView: View {
     private func fullStationGroup(
         _ group: PickupResults.StationGroup
     ) -> PickupResults.StationGroup {
-        let items = codes.filter { item in
-            guard !item.isPickedUp else { return false }
-            let station = item.station.trimmingCharacters(in: .whitespacesAndNewlines)
-            if group.key.hasPrefix("platform:") {
-                return station.isEmpty
-                    && (item.platform == .other ? "短信" : item.platformRaw) == group.station
-            }
-            let normalized = station
-                .replacingOccurrences(of: "（", with: "(")
-                .replacingOccurrences(of: "）", with: ")")
-                .components(separatedBy: .whitespacesAndNewlines)
-                .filter { !$0.isEmpty }.joined(separator: " ")
-            return "station:" + normalized == group.key
-        }
+        let items = codes.lazy.filter { !$0.isPickedUp }
+            .map(store.aliases.projected).filter { $0.stationGroupKey == group.key }
+            .sorted(by: order.precedes)
         return PickupResults.StationGroup(
             key: group.key, station: group.station,
             items: items.isEmpty ? group.items : items)
@@ -749,7 +815,7 @@ struct PickupCodeListView: View {
     private func markPickedUp(ids: Set<UUID>) {
         guard !ids.isEmpty else { return }
         withAnimation(reduceMotion ? nil : .pickupSpring) {
-            store.markPickedUp(ids: ids)
+            store.perform("已标记取件", ids: ids) { store.markPickedUp(ids: ids) }
         }
         feedbackTrigger += 1
     }
@@ -762,7 +828,7 @@ struct PickupCodeListView: View {
 
     private func batchDelete() {
         withAnimation(reduceMotion ? nil : .pickupSpring) {
-            store.delete(ids: deleteTargetIDs)
+            store.perform("已移入最近删除", ids: deleteTargetIDs) { store.delete(ids: deleteTargetIDs) }
         }
         deleteTargetIDs = []
         feedbackTrigger += 1
@@ -771,7 +837,7 @@ struct PickupCodeListView: View {
 
     private func markPickedUp(_ item: PickupCode) {
         withAnimation(reduceMotion ? nil : .pickupSpring) {
-            store.setPickedUp(id: item.uuid, pickedUp: true)
+            store.perform("已标记取件", ids: [item.uuid]) { store.setPickedUp(id: item.uuid, pickedUp: true) }
         }
         feedbackTrigger += 1
     }
@@ -913,6 +979,9 @@ struct PickupCodeRow: View {
                         platformTag
                     }
                 }
+                if !item.isPickedUp, let deadline = item.freeUntil {
+                    DeadlineLabel(date: deadline)
+                }
                 Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -943,8 +1012,8 @@ struct PickupCodeRow: View {
 
     private var platformTag: some View {
         HStack(spacing: 4) {
-            Image(systemName: item.isPickedUp ? "checkmark.circle.fill" : "circle.fill")
-                .font(.system(size: item.isPickedUp ? 12 : 6))
+            Image(systemName: item.isPickedUp ? "checkmark.circle.fill" : (item.pinned ? "pin.fill" : "circle.fill"))
+                .font(.system(size: item.isPickedUp || item.pinned ? 12 : 6))
                 .foregroundStyle(item.isPickedUp ? Color.secondary : item.platform.tintColor)
             Text(item.platform.rawValue)
                 .font(.caption2.weight(.semibold))

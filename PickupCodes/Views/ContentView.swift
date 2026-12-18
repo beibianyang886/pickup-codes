@@ -154,12 +154,16 @@ struct ContentView: View {
 
     private func checkForUpdateOnLaunch() async {
         // 首次启动先看配置引导，更新弹窗下次冷启动再说，不叠弹
+        #if PICKUP_BETA
+        return
+        #else
         guard Onboarding.hasSeen else { return }
         guard case .updateAvailable(let info) = await UpdateChecker.check() else { return }
         // 同一版本只弹一次；关于页手动检查不受此限
         guard info.build > UpdateChecker.lastPromptedBuild else { return }
         // 真正呈现并关闭后才标记已提示，呈现被吞时下次冷启动还会弹。
         pendingUpdate = info
+        #endif
     }
 
     private func dismissSplash() {

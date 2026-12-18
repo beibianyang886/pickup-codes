@@ -1,3 +1,6 @@
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Foundation
 #if canImport(Security)
 import Security
@@ -48,11 +51,11 @@ enum AIParser {
     // MARK: - 入口
 
     /// 规则优先；规则为空且文本像取件短信时 AI 兜底。
-    static func parseWithFallback(_ text: String) async -> [ParsedPickup] {
+    static func parseWithFallback(_ text: String, allowCloud: Bool = true) async -> [ParsedPickup] {
         let ruled = PickupCodeParser.parseAll(text)
         if !ruled.isEmpty { return ruled }
         guard looksLikePickupText(text), anyAvailable else { return ruled }
-        let ai = await aiParse(text)
+        let ai = await aiParse(text, allowCloud: allowCloud)
         return ai.filter { validate($0, in: text) }
     }
 
@@ -61,7 +64,7 @@ enum AIParser {
         let context = ["取件", "提货", "自提", "驿站", "快递柜", "丰巢", "包裹", "出库", "货架", "代收", "开柜"]
         guard context.contains(where: { text.contains($0) }) else { return false }
         // 纯验证码短信不走 AI
-        if text.contains("验证码"), !text.contains("取件"), !text.contains("驿站") { return false }
+        if ["验证码", "动态密码", "登录码", "支付密码", "校验码"].contains(where: text.contains) { return false }
         return true
     }
 
@@ -96,12 +99,12 @@ enum AIParser {
     规则：只提取真实取件码，验证码、手机号、订单号、金额、年份不是取件码；没有取件码时输出 {"items":[]}；字段不确定就留空字符串。
     """
 
-    private static func aiParse(_ text: String) async -> [ParsedPickup] {
+    private static func aiParse(_ text: String, allowCloud: Bool) async -> [ParsedPickup] {
         let capped = String(text.prefix(4000))
         if onDeviceAvailable, let items = await onDeviceParse(capped) {
             return items
         }
-        if cloudEnabled, let items = await cloudParse(capped) {
+        if allowCloud, cloudEnabled, let items = await cloudParse(capped) {
             return items
         }
         return []
@@ -121,7 +124,7 @@ enum AIParser {
 
     private static func decode(_ json: String, rawText: String) -> [ParsedPickup]? {
         // 容忍模型在 JSON 外包一层代码块/说明文字
-        guard let start = json.firstIndex(of: "{"), let end = json.lastIndex(of: "}") else { return nil }
+        guard let start = json.firstIndex(of: "{"), let end = json.lastIndex(of: "}"), start <= end else { return nil }
         let slice = String(json[start...end])
         guard let data = slice.data(using: .utf8),
               let result = try? JSONDecoder().decode(AIResult.self, from: data) else { return nil }

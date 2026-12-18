@@ -5,12 +5,13 @@ test_dir=$(mktemp -d)
 trap 'rm -rf "$test_dir"' EXIT
 
 swiftc -swift-version 5 PickupCodes/Models/PickupPlatform.swift \
+    PickupCodes/Models/PickupRecords.swift PickupCodes/Models/BetaFeatures.swift \
     PickupCodes/Services/PickupCodeParser.swift Tests/PickupCodeParserTests.swift \
     -o "$test_dir/parser-tests"
 "$test_dir/parser-tests"
 
 swiftc -swift-version 5 PickupCodes/Models/PickupPlatform.swift \
-    PickupCodes/Models/PickupRecords.swift PickupCodes/Services/BackupService.swift \
+    PickupCodes/Models/PickupRecords.swift PickupCodes/Models/BetaFeatures.swift PickupCodes/Services/BackupService.swift \
     Tests/PickupRecordsTests.swift -o "$test_dir/records-tests"
 "$test_dir/records-tests"
 
@@ -24,13 +25,13 @@ if [ "$(uname -s)" = Linux ]; then
     set -- -I Tests/Linux Tests/Linux/Support.swift
 fi
 swiftc -swift-version 5 "$@" PickupCodes/Models/PickupPlatform.swift \
-    PickupCodes/Models/PickupRecords.swift PickupCodes/Services/BackupService.swift \
+    PickupCodes/Models/PickupRecords.swift PickupCodes/Models/BetaFeatures.swift PickupCodes/Services/BackupService.swift \
     PickupCodes/Models/PickupCode.swift Tests/PickupStoreTests.swift \
     -o "$test_dir/store-tests"
 "$test_dir/store-tests"
 swiftc -swift-version 5 "$@" PickupCodes/Models/PickupPlatform.swift \
-    PickupCodes/Models/PickupRecords.swift PickupCodes/Services/BackupService.swift \
+    PickupCodes/Models/PickupRecords.swift PickupCodes/Models/BetaFeatures.swift PickupCodes/Services/BackupService.swift \
     PickupCodes/Models/PickupCode.swift PickupCodes/Services/PickupCodeParser.swift \
-    PickupCodes/Services/AutoImport.swift Tests/UserJourneyTests.swift \
+    PickupCodes/Services/AIParser.swift PickupCodes/Services/AutoImport.swift Tests/UserJourneyTests.swift \
     -o "$test_dir/journey-tests"
 "$test_dir/journey-tests"

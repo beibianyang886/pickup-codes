@@ -11,6 +11,7 @@ struct ParsedPickup: Identifiable, Equatable {
     /// 该码所属那一条短信的原文（多条整块导入时只存自己那一段，
     /// 详情页「原始短信」不再显示整块文本）
     var rawText: String = ""
+    var freeUntil: Date?
 
     var id: String { [code, station, carrier, note].joined(separator: "\u{1F}") }
 
@@ -203,9 +204,10 @@ enum PickupCodeParser {
         let platform = detectPlatform(from: cleaned)
         let note = extractNote(from: cleaned)
         let rawText = containsCredential(segment) ? "" : segment.trimmingCharacters(in: .whitespacesAndNewlines)
+        let deadline = cleaned.contains("免费") || cleaned.contains("收费开始") ? LockerDeadline.detect(cleaned) : nil
         return codes.map {
             ParsedPickup(code: $0, station: station, carrier: carrier,
-                         platform: platform, note: note, rawText: rawText)
+                         platform: platform, note: note, rawText: rawText, freeUntil: deadline)
         }
     }
 

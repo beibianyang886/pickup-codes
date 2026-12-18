@@ -5,6 +5,8 @@ import UserNotifications
 struct ReminderSettingsView: View {
     @EnvironmentObject private var store: PickupStore
     @Environment(\.scenePhase) private var phase
+    @AppStorage(ReminderService.deadlineKey) private var lead = 60
+    @AppStorage(ReminderService.activityPrivacyKey) private var hideActivity = false
     @AppStorage(ReminderService.mergeKey) private var merge = true
     @AppStorage(ReminderService.privacyKey) private var privateMode = false
     @AppStorage(ReminderService.clockKey) private var minute = -1
@@ -45,13 +47,24 @@ struct ReminderSettingsView: View {
                 Text("固定时间开启后，在满 24 和 48 小时后的首个指定时刻通知。同站同档位相隔 15 分钟内合并，按较晚时间发送。通知名额紧张时可能跨站汇总。")
             }
             Section {
+                Picker("免费保管到期提醒", selection: $lead) {
+                    Text("关闭").tag(0)
+                    Text("提前 30 分钟").tag(30)
+                    Text("提前 1 小时").tag(60)
+                    Text("提前 2 小时").tag(120)
+                }
+            } footer: {
+                Text("仅用于有明确截止时间的包裹。提前提醒时刻已过时，改在到期时通知。")
+            }
+            Section {
+                Toggle("灵动岛和锁屏实时活动隐藏码与站名", isOn: $hideActivity)
                 Toggle("通知仅显示件数", isOn: $privateMode)
                 Toggle("新记录保存短信原文", isOn: $saveSMS)
                 Toggle("导出备份包含短信原文", isOn: $exportSMS)
             } header: {
                 Text("隐私")
             } footer: {
-                Text("通知设置只影响后续本地通知。灵动岛和锁屏实时活动仍可显示取件码。关闭保存不会清除历史短信。截图原图和识别全文始终不保存。")
+                Text("通知设置只影响后续本地通知。实时活动隐私不改变桌面小组件。关闭保存不会清除历史短信。截图原图和识别全文始终不保存。")
             }
         }
         .navigationTitle("提醒与隐私")
@@ -61,6 +74,8 @@ struct ReminderSettingsView: View {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             denied = settings.authorizationStatus == .denied
         }
+        .onChangeCompat(of: hideActivity) { _ in sync() }
+        .onChangeCompat(of: lead) { _ in sync() }
         .onChangeCompat(of: minute) { _ in sync() }
         .onChangeCompat(of: merge) { _ in sync() }
         .onChangeCompat(of: privateMode) { _ in sync() }

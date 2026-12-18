@@ -27,6 +27,10 @@ struct PickupCodeDetailView: View {
             ScrollView {
                 VStack(spacing: 24) {
                     codeCard
+                    if !item.isPickedUp, let date = item.freeUntil {
+                        DeadlineLabel(date: date)
+                        Text(date.formatted(date: .abbreviated, time: .shortened)).font(.footnote)
+                    }
                     actionButtons
                     if !item.isPickedUp && reminders { snoozeButton }
                     infoCard

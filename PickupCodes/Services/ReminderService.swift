@@ -19,6 +19,8 @@ enum ReminderService {
     /// 关于页开关（默认开）
     nonisolated static let mergeKey = "reminder.merge"
     nonisolated static let clockKey = "reminder.minuteOfDay"
+    nonisolated static let activityPrivacyKey = "activity.hideCodes"
+    nonisolated static let deadlineKey = "reminder.deadlineLead"
     nonisolated static let privacyKey = "reminder.private"
     nonisolated static let enabledKey = "reminder.timeoutEnabled"
     static var isEnabled: Bool {
@@ -31,6 +33,7 @@ enum ReminderService {
 
     /// 数据变化后全量同步：重排超时提醒 + 写小组件快照并刷新。
     static func sync(codes: [PickupCode]) {
+        #if !PICKUP_BETA
         var hasher = Hasher()
         hasher.combine(isEnabled)
         for item in codes {
@@ -46,6 +49,7 @@ enum ReminderService {
         if signature != lastSyncSignature, syncWidgetSnapshot(codes: codes) {
             lastSyncSignature = signature
         }
+        #endif
 
         // 独立串行处理两条更新链，通知授权弹窗不阻塞实时活动。
         let previousActivity = activityTask
@@ -93,13 +97,14 @@ enum ReminderService {
             }
         }
         guard !Task.isCancelled, let summary, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let hidden = UserDefaults.standard.bool(forKey: activityPrivacyKey)
         var state = PickupActivityAttributes.ContentState(
             pendingCount: summary.count,
-            nearestCode: String(summary.newest.code.prefix(64)),
-            nearestStation: String(summary.newest.station.prefix(100)),
+            nearestCode: hidden ? "••••" : String(summary.newest.code.prefix(64)),
+            nearestStation: hidden ? "" : String(summary.newest.station.prefix(100)),
             items: summary.recent.map {
-                .init(code: String($0.code.prefix(64)),
-                      station: String(($0.station.isEmpty ? $0.platformRaw : $0.station).prefix(100)))
+                .init(code: hidden ? "••••" : String($0.code.prefix(64)),
+                      station: hidden ? "" : String(($0.station.isEmpty ? $0.platformRaw : $0.station).prefix(100)))
             },
             oldestCreatedAt: summary.oldest,
             hasOverdue: Date() >= summary.deadline)
@@ -188,8 +193,11 @@ enum ReminderService {
             pendingGroups[request.identifier] = scheduled
             for id in ids { pendingGroups[id] = scheduled }
         }
-        let plan = isEnabled ? PickupReminder.plan(codes, now: Date(), limit: available,
-                                                    minuteOfDay: minute, merge: merge, pendingGroups: pendingGroups) : []
+        let aliases = StationAliases.load()
+        let noticeItems = aliases.names.isEmpty ? codes : codes.map(aliases.projected)
+        let lead = defaults.object(forKey: deadlineKey) as? Int ?? 60
+        let plan = isEnabled ? PickupReminder.plan(noticeItems, now: Date(), limit: available,
+                                                    minuteOfDay: minute, merge: merge, deadlineMinutes: lead, pendingGroups: pendingGroups) : []
         let obsolete = Set(existing.keys).subtracting(plan.map(\.id))
         if !obsolete.isEmpty {
             center.removePendingNotificationRequests(withIdentifiers: Array(obsolete))
@@ -221,6 +229,8 @@ enum ReminderService {
             let item = reminder.item
             let content = UNMutableNotificationContent()
             switch reminder.hours {
+            case -1: content.title = "免费保管将在 \(lead) 分钟后结束"
+            case -2: content.title = "免费保管已到期"
             case 0: content.title = "取件提醒"
             case 48: content.title = "包裹已满 48 小时"
             default: content.title = "包裹已满 24 小时"

@@ -56,6 +56,46 @@ final class PickupStore: ObservableObject {
     /// 全 App 共用一份：界面与快捷指令后台导入（App Intent）写同一实例，
     /// 后台入库后界面打开即是最新数据，不会出现两份内存副本互相覆盖。
     static let shared = PickupStore()
+    @Published var aliases = StationAliases.load() {
+        didSet { UserDefaults.standard.set(aliases.names, forKey: StationAliases.preference) }
+    }
+
+    struct RecentAction {
+        let id = UUID()
+        let label: String
+        let previous: [UUID: PickupCode]
+        let changed: [UUID: PickupCode]
+    }
+    @Published private(set) var recentAction: RecentAction?
+
+    /// 只跟踪本次操作涉及的记录。后台新导入或之后又被修改的记录不做回滚。
+    func perform(_ label: String, ids: Set<UUID>, action: () -> Void) {
+        guard !ids.isEmpty else { return }
+        let before = Dictionary(uniqueKeysWithValues: codes.filter { ids.contains($0.uuid) }.map { ($0.uuid, $0) })
+        action()
+        let changed = allRecords.filter { ids.contains($0.uuid) && before[$0.uuid] != $0 }
+        guard !changed.isEmpty else { return }
+        let entry = RecentAction(label: label, previous: before,
+                                 changed: Dictionary(uniqueKeysWithValues: changed.map { ($0.uuid, $0) }))
+        recentAction = entry
+        let token = entry.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            if self?.recentAction?.id == token { self?.recentAction = nil }
+        }
+    }
+
+    func undoRecent() {
+        guard let entry = recentAction, !needsRecovery else { return }
+        recentAction = nil
+        let records = allRecords.map { current -> PickupCode in
+            guard entry.changed[current.uuid] == current else { return current }
+            return entry.previous[current.uuid] ?? current
+        }
+        let archive = PickupArchive(records)
+        deleted = archive.deleted
+        codes = archive.active
+        save()
+    }
 
     @Published private(set) var codes: [PickupCode] = [] {
         didSet { revision &+= 1 }
@@ -164,16 +204,16 @@ final class PickupStore: ObservableObject {
     }
 
     /// 批量标记已取（只动待取件）。
-    func markPickedUp(ids: Set<UUID>) {
+    func markPickedUp(ids: Set<UUID>, pickedUp: Bool = true) {
         guard !ids.isEmpty else { return }
         let now = Date()
         var updated = codes
         var changed = false
         for index in updated.indices
-        where ids.contains(updated[index].uuid) && !updated[index].isPickedUp {
+        where ids.contains(updated[index].uuid) && updated[index].isPickedUp != pickedUp {
             updated[index].snoozedUntil = nil
-            updated[index].isPickedUp = true
-            updated[index].pickedUpAt = now
+            updated[index].isPickedUp = pickedUp
+            updated[index].pickedUpAt = pickedUp ? now : nil
             changed = true
         }
         guard changed else { return }

@@ -134,6 +134,53 @@ struct UserJourneyTests {
         check(Set(afterBurst.codes.filter(\.isPickedUp).map(\.uuid)) == toPick, "未误操作其他站点")
         check(AutoImport.fingerprint(of: "a  b") == AutoImport.fingerprint(of: "a\nb"), "剪贴板空白归一")
         check(AutoImport.fingerprint(of: "abc") == "ba7816bf8f01cfea", "指纹跨平台一致")
+        var aliases = StationAliases()
+        let eastNames = ["菜鸟驿站幸福路店", "幸福路菜鸟驿站", "菜鸟驿站（幸福路店）"]
+        check(Set(eastNames.map(StationAliases.signature)).count == 1, "相似站名建议")
+        aliases.assign(eastNames, to: "小区东门")
+        check(aliases.name("幸福路菜鸟驿站") == "小区东门", "新到件匹配别名")
+        check(aliases.name("西门") == "西门", "其他门店不受影响")
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var one = PickupCode(code: "123456", station: eastNames[0], carrier: "圆通", createdAt: now,
+                             note: "私密备注", rawText: "隐私原文", freeUntil: now + 7200)
+        let two = PickupCode(code: "A-1-2345", station: eastNames[1], createdAt: now + 1, freeUntil: now + 600)
+        func sorted(_ order: PickupOrder, query: String = "") -> PickupResults {
+            PickupResults([one,two], query: query, status: .pending, platform: nil, aliases: aliases, order: order)
+        }
+        check(sorted(.smart).groups.count == 1 && sorted(.smart).groups[0].items.first?.uuid == two.uuid, "到期排序及合并")
+        check(sorted(.oldest).groups[0].items.first?.uuid == one.uuid, "最早在前")
+        check(sorted(.newest).groups[0].items.first?.uuid == two.uuid, "最新在前")
+        check(sorted(.smart, query: "小区东门").count == 2 && sorted(.smart, query: eastNames[0]).count == 1, "按别名和原名搜索")
+        one.pinned = true
+        check(sorted(.smart).groups[0].items.first?.uuid == one.uuid, "置顶优先")
+        let card = PickupShare(sorted(.smart).groups[0].items)
+        check(card.text.contains("圆通") && card.text.contains("A-1-2345") && !card.text.contains("私") && !card.text.contains("备注"), "分享内容白名单")
+        var retired = two
+        retired.isPickedUp = true
+        check(PickupShare([retired]).items.isEmpty, "已取不分享")
+        let restored = BackupService.newRecords(from: BackupService.decode(BackupService.exportData(codes: [one])!)!, existing: [])[0]
+        check(restored.pinned && restored.freeUntil == one.freeUntil, "截止与置顶备份往返")
+        let deadlines = PickupReminder.plan([one,two], now: now, limit: 64)
+        check(deadlines[0].hours == -2 && deadlines[0].date == two.freeUntil, "临近到期兜底提醒")
+        check(deadlines[1].hours == -1 && deadlines[1].date == now + 3600, "提前一小时提醒")
+        check(PickupReminder.plan([one], now: now, limit: 64, deadlineMinutes: 0).count == 2, "关闭免费期提醒")
+        check(PickupReminder.plan([retired], now: now, limit: 64).isEmpty, "已取取消到期通知")
+        let date = LockerDeadline.detect("免费保管至2027年1月25日 18:30", now: now)
+        check(date != nil && Calendar.current.component(.hour, from: date!) == 18, "明确的截止时间")
+        check(LockerDeadline.detect("免费保管12小时，营业至22:00", now: now) == nil, "不猜测相对时长")
+        check(LockerDeadline.detect("免费保管至2027-02-30 20:30", now: now) == nil, "排除无效日期")
+        let shots = AutoImport.screenshotCandidates(PickupCodeParser.parseAll(sms) + PickupCodeParser.parseAll(sms + another))
+        check(shots.count == 2 && shots.allSatisfy { $0.rawText.isEmpty }, "截图批量去重并移除原文")
+        let undoStore = PickupStore(support: root.appendingPathComponent("undo"))
+        undoStore.insert(contentsOf: [one, two])
+        undoStore.perform("删除", ids: [one.uuid]) { undoStore.delete(id: one.uuid) }
+        undoStore.insert(PickupCode(code: "999888"))
+        undoStore.undoRecent()
+        check(undoStore.codes.count == 3 && undoStore.deleted.isEmpty, "撤销删除保留后台新增")
+        undoStore.perform("已取", ids: [one.uuid, two.uuid]) { undoStore.markPickedUp(ids: [one.uuid, two.uuid]) }
+        undoStore.undoRecent()
+        check(undoStore.codes.allSatisfy { !$0.isPickedUp }, "整批撤销")
+        check(await undoStore.waitForWrites(), "撤销正常保存")
         print("通过 \(checks) 项跨功能场景检查")
     }
 }

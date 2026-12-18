@@ -21,7 +21,9 @@ struct AddPickupCodeView: View {
     @State private var isSaving = false
     @State private var saveFailed = false
     @State private var suggested: ParsedPickup?
-    @State private var photo: PhotosPickerItem?
+    @State private var photos: [PhotosPickerItem] = []
+    @State private var progress = 0
+    @State private var freeUntil: Date?
     @State private var review: ImportBatch?
     @State private var fromScreenshot = false
     @State private var duplicate = false
@@ -35,6 +37,7 @@ struct AddPickupCodeView: View {
         _carrier = State(initialValue: editing?.carrier ?? "")
         _platform = State(initialValue: editing?.platform ?? .other)
         _note = State(initialValue: editing?.note ?? "")
+        _freeUntil = State(initialValue: editing?.freeUntil)
     }
 
     var body: some View {
@@ -56,6 +59,7 @@ struct AddPickupCodeView: View {
                         }
                     }
                     TextField("备注（可选）", text: $note)
+                    DeadlinePicker(date: $freeUntil)
                 }
             }
             .disabled(isSaving || isParsing)
@@ -73,8 +77,8 @@ struct AddPickupCodeView: View {
             } message: {
                 Text("记录暂存在内存中，请检查存储空间并重试。退出应用前请确认已保存。")
             }
-            .onChangeCompat(of: photo) { picked in
-                guard let picked else { return }
+            .onChangeCompat(of: photos) { picked in
+                guard !picked.isEmpty else { return }
                 recognize(picked)
             }
             .sheet(item: $review) { batch in
@@ -122,8 +126,8 @@ struct AddPickupCodeView: View {
                     parseSMS(text)
                 }
                 Spacer()
-                PhotosPicker(selection: $photo, matching: .images) {
-                    Label("选截图", systemImage: "photo")
+                PhotosPicker(selection: $photos, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .images) {
+                    Label("多选截图", systemImage: "photo.stack")
                 }
                 Spacer()
                 if isParsing { ProgressView() }
@@ -133,6 +137,9 @@ struct AddPickupCodeView: View {
             }
             .disabled(isParsing)
             .buttonStyle(.borderless)
+            if isParsing && !photos.isEmpty {
+                ProgressView("正在识别 \(progress) / \(photos.count)", value: Double(progress), total: Double(photos.count))
+            }
             if !parseMessage.isEmpty {
                 Text(parseMessage).font(.caption).foregroundStyle(.secondary)
             }
@@ -155,6 +162,7 @@ struct AddPickupCodeView: View {
             items[0].carrier = carrier
             items[0].station = station
             items[0].note = note
+            items[0].freeUntil = freeUntil
             items[0].platform = platform
         }
         return ImportBatch(items: items, source: fromScreenshot ? "" : smsText)
@@ -167,6 +175,7 @@ struct AddPickupCodeView: View {
             if carrier == previous.carrier { carrier = "" }
             if platform == previous.platform { platform = .other }
             if note == previous.note { note = "" }
+            if freeUntil == previous.freeUntil { freeUntil = nil }
         }
         suggested = nil
         parsedText = nil
@@ -176,24 +185,42 @@ struct AddPickupCodeView: View {
         fromScreenshot = screenshot
     }
 
-    private func recognize(_ picked: PhotosPickerItem) {
-        // OCR 成功才替换旧内容，失败/取消不丢已粘贴的短信。
+    private func recognize(_ picked: [PhotosPickerItem]) {
+        progress = 0
         isParsing = true
         Task { @MainActor in
-            defer { photo = nil }
-            do {
-                guard let data = try await picked.loadTransferable(type: Data.self) else {
-                    throw CocoaError(.fileReadCorruptFile)
-                }
-                let text = try await Task.detached(priority: .userInitiated) {
-                    try ScreenshotReader.recognize(data)
-                }.value
-                replaceSource(text, screenshot: true)
-                parseSMS(text)
-            } catch {
-                isParsing = false
-                parseMessage = "读取失败，请换一张清晰截图或手动输入。"
+            defer { photos = []; isParsing = false }
+            var texts: [String] = []
+            var hits: [ParsedPickup] = []
+            var missed: [Int] = []
+            // 逐张处理，避免同时解码多张原图。截图 OCR 始终只走本机。
+            for (index, photo) in picked.enumerated() {
+                progress = index + 1
+                do {
+                    guard let data = try await photo.loadTransferable(type: Data.self) else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    let text = try await Task.detached(priority: .userInitiated) {
+                        try ScreenshotReader.recognize(data)
+                    }.value
+                    let parsed = await AIParser.parseWithFallback(text, allowCloud: false)
+                    if parsed.isEmpty { missed.append(index + 1) }
+                    if !text.isEmpty { texts.append(text) }
+                    hits.append(contentsOf: parsed)
+                } catch { missed.append(index + 1) }
             }
+            guard !texts.isEmpty else {
+                parseMessage = "读取失败，请换一张清晰截图或手动输入。"
+                return
+            }
+            let text = texts.joined(separator: "\n\n")
+            replaceSource(text, screenshot: true)
+            parsedText = text
+            let items = AutoImport.screenshotCandidates(hits)
+            candidates = items
+            if let first = items.first { apply(first) }
+            let warning = missed.isEmpty ? "" : "，第 \(missed.map { String($0) }.joined(separator: "、")) 张未识别到码"
+            parseMessage = "\(picked.count) 张截图，识别到 \(items.count) 条\(warning)。请核对后保存。"
         }
     }
 
@@ -201,7 +228,7 @@ struct AddPickupCodeView: View {
         isParsing = true
         Task { @MainActor in
             defer { isParsing = false }
-            var results = await AIParser.parseWithFallback(source)
+            var results = await AIParser.parseWithFallback(source, allowCloud: !fromScreenshot)
             guard source == smsText else { return }
             if fromScreenshot {
                 for index in results.indices { results[index].rawText = "" }
@@ -222,6 +249,7 @@ struct AddPickupCodeView: View {
         carrier = parsed.carrier
         platform = parsed.platform
         if note.isEmpty || note == suggested?.note { note = parsed.note }
+        freeUntil = parsed.freeUntil
         suggested = parsed
         parseFeedback += 1
         parseMessage = candidates.count > 1
@@ -246,6 +274,7 @@ struct AddPickupCodeView: View {
         if let editing {
             store.update(id: editing.uuid) { value in
                 if value.code != trimmedCode { value.rawText = "" }
+                value.freeUntil = freeUntil
                 value.code = trimmedCode
                 value.station = trimmedStation
                 value.carrier = carrier.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -272,7 +301,7 @@ struct AddPickupCodeView: View {
             carrier: carrier.trimmingCharacters(in: .whitespacesAndNewlines),
             platform: platform,
             note: note.trimmingCharacters(in: .whitespacesAndNewlines),
-            rawText: saveSMS && !fromScreenshot ? ownRawText : ""
+            rawText: saveSMS && !fromScreenshot ? ownRawText : "", freeUntil: freeUntil
         )
         store.insert(item)
         finishAfterWrite()

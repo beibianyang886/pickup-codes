@@ -261,6 +261,11 @@ struct AboutView: View {
 
             Divider()
 
+            NavigationLink { StationAliasView() } label: {
+                settingsRow(icon: "building.2", title: "驿站别名", value: "合并同一网点")
+            }
+            .buttonStyle(PressableScaleButtonStyle())
+            Divider()
             NavigationLink { ReminderSettingsView() } label: {
                 settingsRow(icon: "clock", title: "提醒与隐私", value: "时段、合并与原文")
             }

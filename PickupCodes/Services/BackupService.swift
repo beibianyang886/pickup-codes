@@ -24,16 +24,20 @@ enum BackupService {
         var note: String
         var rawText: String
         var snoozedUntil: Date?
+        var pinned: Bool?
+        var freeUntil: Date?
 
         // 容错解码：旧备份缺字段给默认值，不整份拒绝。
         init(uuid: String, code: String, station: String, carrier: String,
              platform: String, createdAt: Date, isPickedUp: Bool,
              pickedUpAt: Date?, note: String, rawText: String,
-             snoozedUntil: Date?) {
+             snoozedUntil: Date?, pinned: Bool = false, freeUntil: Date? = nil) {
             self.uuid = uuid; self.code = code; self.station = station
             self.carrier = carrier; self.platform = platform
             self.createdAt = createdAt; self.isPickedUp = isPickedUp
             self.pickedUpAt = pickedUpAt; self.note = note
+            self.pinned = pinned
+            self.freeUntil = freeUntil
             self.rawText = rawText; self.snoozedUntil = snoozedUntil
         }
 
@@ -49,6 +53,8 @@ enum BackupService {
             pickedUpAt = try c.decodeIfPresent(Date.self, forKey: .pickedUpAt)
             note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
             rawText = try c.decodeIfPresent(String.self, forKey: .rawText) ?? ""
+            freeUntil = try c.decodeIfPresent(Date.self, forKey: .freeUntil)
+            pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned)
             snoozedUntil = try c.decodeIfPresent(Date.self, forKey: .snoozedUntil)
         }
     }
@@ -69,7 +75,7 @@ enum BackupService {
                            pickedUpAt: $0.pickedUpAt,
                            note: $0.note,
                            rawText: includeRawText ? $0.rawText : "",
-                           snoozedUntil: $0.snoozedUntil)
+                           snoozedUntil: $0.snoozedUntil, pinned: $0.pinned, freeUntil: $0.freeUntil)
             })
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -126,6 +132,8 @@ enum BackupService {
                 pickedUpAt: item.pickedUpAt,
                 note: item.note,
                 rawText: item.rawText)
+            record.pinned = item.pinned ?? false
+            record.freeUntil = item.freeUntil
             record.snoozedUntil = item.snoozedUntil
             newItems.append(record)
         }

@@ -12,7 +12,7 @@ struct ImportPickupCodesIntent: AppIntent {
     static var title: LocalizedStringResource = "导入取件码"
     static var description = IntentDescription(
         "把短信文本在后台解析并导入取件通，不打开 App，锁屏时也能自动入库。")
-    static var openAppWhenRun = false
+    static var openAppWhenRun: Bool = false
 
     @Parameter(title: "短信文本",
                description: "要解析的短信全文，一般选「快捷指令输入」。")
@@ -27,19 +27,5 @@ struct ImportPickupCodesIntent: AppIntent {
         let message = await AutoImport.importInBackground(text: text)
         return .result(value: message,
                        dialog: IntentDialog(stringLiteral: message))
-    }
-}
-
-/// 让「导入取件码」出现在快捷指令 App 的取件通动作列表与 Siri 中。
-struct PickupCodesShortcuts: AppShortcutsProvider {
-    static var appShortcuts: [AppShortcut] {
-        AppShortcut(
-            intent: ImportPickupCodesIntent(),
-            phrases: [
-                "用\(.applicationName)导入取件码",
-                "在\(.applicationName)导入取件码",
-            ],
-            shortTitle: "导入取件码",
-            systemImageName: "qrcode")
     }
 }

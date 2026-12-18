@@ -322,24 +322,36 @@ struct PickupCodeListView: View {
                         }
                     }
                 } header: {
-                    Button { stationSession = group } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: group.station == "短信"
-                              ? "message" : "building.2")
-                            Text("\(group.station)（\(group.items.count)）")
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            if !isSelecting {
+                    HStack(spacing: 6) {
+                        Button { stationSession = group } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: group.station == "短信"
+                                  ? "message" : "building.2")
+                                Text("\(group.station)（\(group.items.count)）")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(minHeight: 36)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isSelecting)
+                        Spacer()
+                        if isSelecting {
+                            // 选择模式下组头右侧换成组内全选，
+                            // 「到站取件」让位，避免拥挤误触。
+                            groupSelectButton(name: group.station,
+                                              items: group.items)
+                        } else {
+                            Button { stationSession = group } label: {
                                 Label("到站取件", systemImage: "rectangle.stack")
                                     .foregroundStyle(AppPalette.accent)
+                                    .frame(minHeight: 36)
+                                    .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
                         }
-                        .frame(minHeight: 36)
-                        .contentShape(Rectangle())
                     }
                     .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.plain)
-                    .disabled(isSelecting)
                 }
             }
 
@@ -360,25 +372,33 @@ struct PickupCodeListView: View {
                         }
                     }
                 } header: {
-                    Button {
-                        withAnimation(reduceMotion ? nil : .pickupSpring) {
-                            doneExpanded.toggle()
-                        }
-                        selectionFeedback += 1
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "archivebox")
-                            Text("已取件（\(doneItems.count)）")
-                            if !isFiltering && !isSelecting {
-                                Image(systemName: doneExpanded ? "chevron.down" : "chevron.right")
-                                    .font(.caption2.weight(.bold))
+                    HStack(spacing: 6) {
+                        Button {
+                            withAnimation(reduceMotion ? nil : .pickupSpring) {
+                                doneExpanded.toggle()
                             }
+                            selectionFeedback += 1
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "archivebox")
+                                Text("已取件（\(doneItems.count)）")
+                                if !isFiltering && !isSelecting {
+                                    Image(systemName: doneExpanded ? "chevron.down" : "chevron.right")
+                                        .font(.caption2.weight(.bold))
+                                }
+                            }
+                            .frame(minHeight: 36)
+                            .contentShape(Rectangle())
                         }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .buttonStyle(.plain)
+                        .disabled(isFiltering || isSelecting)
+                        Spacer()
+                        if isSelecting {
+                            groupSelectButton(name: "已取件", items: doneItems)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isFiltering || isSelecting)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
                 }
             }
         }
@@ -608,6 +628,41 @@ struct PickupCodeListView: View {
             selectedIDs = ids
         }
         selectionFeedback += 1
+    }
+
+    /// 组头「全选本组」按键：只作用于当前筛选结果中该组
+    /// 显示的记录。全选时再点取消本组，部分选中时点补全。
+    private func groupSelectButton(name: String,
+                                   items: [PickupCode]) -> some View {
+        let ids = Set(items.map(\.uuid))
+        let selectedCount = ids.intersection(selectedIDs).count
+        let allSelected = !ids.isEmpty && selectedCount == ids.count
+        let partial = selectedCount > 0 && !allSelected
+        return Button {
+            withAnimation(reduceMotion ? nil : .pickupSpring) {
+                if allSelected {
+                    selectedIDs.subtract(ids)
+                } else {
+                    selectedIDs.formUnion(ids)
+                }
+            }
+            selectionFeedback += 1
+        } label: {
+            Label(allSelected ? "取消本组" : "全选本组",
+                  systemImage: allSelected
+                      ? "checkmark.circle.fill"
+                      : (partial ? "minus.circle.fill" : "circle"))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppPalette.accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(AppPalette.badge, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(allSelected
+                            ? "取消选择\(name)全部取件码"
+                            : "全选\(name)全部取件码")
     }
 
     private func markPickedUp(ids: Set<UUID>) {

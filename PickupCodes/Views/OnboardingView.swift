@@ -20,7 +20,7 @@ private let onboardSteps: [OnboardStep] = [
     OnboardStep(id: 1, title: "第 1 步 · 新建自动化",
                 detail: "打开「快捷指令」App →「自动化」→ 右上角 +，搜索并选择「信息」。"),
     OnboardStep(id: 2, title: "第 2 步 · 设置触发条件",
-                detail: "点「信息」包含，填入关键词，如「取件码」「驿站」「快递柜」，任一命中即触发；运行方式选「立即运行」，并关掉「运行时通知」，避免每次弹通知。"),
+                detail: "信息包含填「取件码」（也可以再加「驿站」「快递柜」，任一命中即触发）；运行方式选「立即运行」，并关掉「运行时通知」，避免每次弹通知。"),
     OnboardStep(id: 3, title: "第 3 步 · 确认信息变量",
                 detail: "确认条件为「信息 包含 信息关键词」，变量选「信息」（整条短信内容），不要选发件人。"),
     OnboardStep(id: 4, title: "第 4 步 · 添加「导入取件码」动作",
@@ -135,7 +135,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 20) {
                 Text("图片教程")
                     .font(.title2.weight(.bold))
-                Text("照着下面 5 张图一步步配，约 1 分钟。记得选「立即运行」并关掉「运行时通知」。")
+                Text("照着下面 5 步一步步配，约 1 分钟。记得选「立即运行」并关掉「运行时通知」；配好后锁屏时也能自动导入。")
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .lineSpacing(4)
@@ -157,25 +157,85 @@ struct OnboardingView: View {
 
     @ViewBuilder
     private func stepImage(_ step: OnboardStep) -> some View {
-        if step.id >= 4 {
-            // 第 4、5 步已改为「导入取件码」后台动作，旧截图（URL 编码/打开 URL）
-            // 不再适用，用动作示意卡代替，避免照着旧图配错。
-            VStack(spacing: 10) {
-                Image(systemName: "qrcode")
-                    .font(.system(size: 40))
-                    .foregroundStyle(AppPalette.accent)
-                Text("导入取件码")
-                    .font(.headline)
-                Text(step.id == 4
-                     ? "在「添加操作」里搜索并选择取件通的这个动作"
-                     : "短信文本选「快捷指令输入」，保存即可")
+        if step.id == 4 {
+            // 第 4 步示意卡：仿快捷指令「添加操作」搜索结果，
+            // 旧截图（URL 编码）已弃用，避免照着旧图配错。
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    Text("导入取件码")
+                    Spacer()
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.tertiary)
+                }
+                .font(.body)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Color.primary.opacity(0.06),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                HStack(spacing: 12) {
+                    actionIcon
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("导入取件码")
+                            .font(.headline)
+                        Text("取件通 · 后台解析入库，锁屏也能导入")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "plus.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(AppPalette.accent)
+                }
+                .padding(14)
+                .background(Color.primary.opacity(0.04),
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                Text("点「添加操作」后搜索「导入取件码」，点这个动作添加。")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 28)
-            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .glassCard(cornerRadius: 18)
+            .accessibilityLabel(step.title)
+        } else if step.id == 5 {
+            // 第 5 步示意卡：仿快捷指令里已添加的动作块与参数选择。
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 12) {
+                        actionIcon
+                        Text("导入取件码")
+                            .font(.headline)
+                        Spacer()
+                    }
+                    HStack(spacing: 8) {
+                        Text("短信文本")
+                            .foregroundStyle(.secondary)
+                        Text("快捷指令输入")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(AppPalette.accent)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(AppPalette.accent.opacity(0.14),
+                                        in: Capsule())
+                        Spacer()
+                    }
+                    .font(.body)
+                }
+                .padding(14)
+                .background(Color.primary.opacity(0.04),
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                Label("保存后取件短信一到就自动导入，锁屏也不受影响，不用 URL 编码",
+                      systemImage: "checkmark.circle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
             .glassCard(cornerRadius: 18)
             .accessibilityLabel(step.title)
         } else {
@@ -190,6 +250,16 @@ struct OnboardingView: View {
                 )
                 .accessibilityLabel(step.title)
         }
+    }
+
+    /// 示意卡里的动作图标：主题色圆角方块 + 二维码符号
+    private var actionIcon: some View {
+        Image(systemName: "qrcode")
+            .font(.system(size: 20, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 40, height: 40)
+            .background(AppPalette.accent,
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func finish() {

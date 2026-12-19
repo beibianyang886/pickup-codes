@@ -135,25 +135,16 @@ struct CustomRules {
 
     /// 一键导入通用规则：与现有规则合并去重，返回新增条数。
     @discardableResult
+    /// 一键导入/更新通用规则：同关键词的旧规则被通用包覆盖（旧版本
+    /// 规则残留会导致归类异常），屏蔽词重置为通用包；用户自建的
+    /// 其他关键词规则保留。返回（覆盖/新增规则数，屏蔽词数）。
     static func importPreset() -> (rules: Int, blocked: Int) {
-        var merged = rules
-        var known = Set(merged.map { [$0.keyword, $0.station, $0.platform] })
-        var addedRules = 0
-        for rule in presetRules
-        where known.insert([rule.keyword, rule.station, rule.platform]).inserted {
-            merged.append(rule)
-            addedRules += 1
-        }
-        var words = blocklist
-        words.removeAll { riskyBlocklist.contains($0) }
-        var addedBlocked = 0
-        for word in presetBlocklist where !words.contains(word) {
-            words.append(word)
-            addedBlocked += 1
-        }
+        let presetKeywords = Set(presetRules.map(\.keyword))
+        var merged = rules.filter { !presetKeywords.contains($0.keyword) }
+        merged += presetRules
         rules = merged
-        blocklist = words
-        return (addedRules, addedBlocked)
+        blocklist = presetBlocklist
+        return (presetRules.count, presetBlocklist.count)
     }
 
     // MARK: - 口令分享

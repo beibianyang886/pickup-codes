@@ -576,7 +576,7 @@ enum PickupCodeParser {
 
     /// 裸字母+数字码：京东 JD552108 式（需取件上下文，见调用处）
     private static let bareAlphaPattern = try! NSRegularExpression(
-        pattern: "(?<![-－−‐‑–—\\(alphanumerics)])([\\(letters)]{1,3}[\\(digits)]{4,8})(?![-－−‐‑–—\\(alphanumerics)])")
+        pattern: "(?<![-－−‐‑–—\(alphanumerics)])([\(letters)]{1,3}[\(digits)]{4,8})(?![-－−‐‑–—\(alphanumerics)])")
 
     private static func extractCodes(from text: String) -> [String] {
         codeOccurrences(in: text).map(\.code)

@@ -91,6 +91,7 @@ struct ContentView: View {
                     .padding(.horizontal, tabSnowInset)
                     // 雪带底端落在液态玻璃上边沿，不进到栏内
                     .padding(.bottom, 46)
+                    .transition(.opacity)
             }
         }
         #if canImport(UIKit)
@@ -99,8 +100,8 @@ struct ContentView: View {
             keyboardVisible = true
         }
         .onReceive(NotificationCenter.default.publisher(
-            for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardVisible = false
+            for: UIResponder.keyboardDidHideNotification)) { _ in
+            withAnimation(.easeOut(duration: 0.25)) { keyboardVisible = false }
         }
         #endif
         .alert("本机存储提醒", isPresented: Binding(

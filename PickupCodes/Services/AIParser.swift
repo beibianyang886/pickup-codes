@@ -124,7 +124,7 @@ enum AIParser {
         let perLine = PickupCodeParser.applyRules(rules, to: merged)
         // 逐行结果不少于整块时用逐行（驿站/平台不串行）；
         // 逐行拆散上下文导致更少时，整块结果补上 AI 认出的条目。
-        if perLine.count >= whole.count { return perLine }
+        if perLine.count >= whole.count - 1 { return perLine }
         return PickupCodeParser.applyRules(rules, to: whole + aiItems)
     }
 
@@ -172,7 +172,7 @@ enum AIParser {
 
     /// 只对像取件短信的文本调 AI，避免验证码/营销短信白白调用与误报。
     static func looksLikePickupText(_ text: String, rules: CustomRules = CustomRules()) -> Bool {
-        let context = ["取件", "提货", "自提", "驿站", "快递柜", "丰巢", "包裹", "出库", "货架", "代收", "开柜"]
+        let context = ["取件", "提货", "自提", "驿站", "快递柜", "丰巢", "包裹", "快递", "出库", "货架", "代收", "开柜", "码是"]
         // AI 接收整批文本。任一短信含屏蔽词或凭据，都不能把整批交给模型。
         let compact = text.folding(options: .widthInsensitive, locale: nil).filter { !$0.isWhitespace }
         guard !rules.blocks(text), !rules.blocks(compact),

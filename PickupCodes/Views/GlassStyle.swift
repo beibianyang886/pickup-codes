@@ -23,19 +23,37 @@ enum AppPalette {
     static var accent: Color { ThemeStore.shared.accentColor }
 
     /// App 背景顶部同色：固定栏实底用，与背景无缝融合
-    static let backgroundTop = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.055, green: 0.060, blue: 0.075, alpha: 1)
-            : UIColor(red: 0.975, green: 0.980, blue: 0.990, alpha: 1)
-    })
+    static var backgroundTop: Color {
+        if ThemeStore.shared.isChristmas {
+            return Color(uiColor: UIColor { traits in
+                traits.userInterfaceStyle == .dark
+                    ? UIColor(red: 0.051, green: 0.086, blue: 0.173, alpha: 1)
+                    : UIColor(red: 0.937, green: 0.953, blue: 0.984, alpha: 1)
+            })
+        }
+        return Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0.055, green: 0.060, blue: 0.075, alpha: 1)
+                : UIColor(red: 0.975, green: 0.980, blue: 0.990, alpha: 1)
+        })
+    }
 
     /// iOS 16 卡片实色底（替代 thinMaterial 毛玻璃，避免列表每行
     /// 实时模糊采样导致滑动掉帧）；与背景拉开一档保证层次。
-    static let cardSolid = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.13, green: 0.14, blue: 0.17, alpha: 1)
-            : UIColor(white: 1, alpha: 1)
-    })
+    static var cardSolid: Color {
+        if ThemeStore.shared.isChristmas {
+            return Color(uiColor: UIColor { traits in
+                traits.userInterfaceStyle == .dark
+                    ? UIColor(red: 0.094, green: 0.141, blue: 0.259, alpha: 1)
+                    : UIColor(white: 1, alpha: 1)
+            })
+        }
+        return Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0.13, green: 0.14, blue: 0.17, alpha: 1)
+                : UIColor(white: 1, alpha: 1)
+        })
+    }
 
     /// 中性图标徽底色
     static let badge = Color(uiColor: UIColor { traits in
@@ -136,9 +154,38 @@ extension View {
 /// 改全页同色实底后交界完全消失，深浅模式都无割裂，
 /// 顺带去掉大面积渐变/光晕的滚动渲染负担。
 struct AppBackground: View {
+    @ObservedObject private var theme = ThemeStore.shared
     var body: some View {
-        AppPalette.backgroundTop
-            .ignoresSafeArea()
+        ZStack {
+            AppPalette.backgroundTop
+            if theme.isChristmas {
+                ChristmasStars()
+            }
+        }
+        .ignoresSafeArea()
+    }
+}
+
+/// 圣诞主题静态星点（确定性伪随机位置，不做动画，iOS 16 不掉帧）。
+struct ChristmasStars: View {
+    var body: some View {
+        Canvas { context, size in
+            var seed: UInt64 = 0x9E3779B97F4A7C15
+            func next() -> Double {
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                return Double(seed >> 33) / Double(UInt32.max)
+            }
+            for _ in 0..<110 {
+                let x = next() * size.width
+                let y = next() * size.height
+                let r = 0.8 + next() * 1.8
+                let alpha = 0.25 + next() * 0.65
+                context.fill(
+                    Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
+                    with: .color(Color(red: 0.92, green: 0.80, blue: 0.52).opacity(alpha)))
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 

@@ -7,6 +7,17 @@ import UIKit
 final class ThemeStore: ObservableObject {
     static let shared = ThemeStore()
     private static let hexKey = "themeAccentHex"
+    private static let styleKey = "themeStyle"
+
+    /// 主题风格：默认 / 圣诞夜空蓝金，用户手动切换，不按日期自动变化。
+    enum Style: String { case standard, christmas }
+    @Published private(set) var style: Style = .standard
+    var isChristmas: Bool { style == .christmas }
+
+    func setStyle(_ newStyle: Style) {
+        style = newStyle
+        UserDefaults.standard.set(newStyle.rawValue, forKey: Self.styleKey)
+    }
 
     /// 自定义强调色（nil = 默认蓝灰）
     @Published private(set) var customRGB: (red: CGFloat, green: CGFloat, blue: CGFloat)?
@@ -18,6 +29,7 @@ final class ThemeStore: ObservableObject {
         (0.25, 0.36, 0.52)
 
     private init() {
+        style = Style(rawValue: UserDefaults.standard.string(forKey: Self.styleKey) ?? "") ?? .standard
         if let hex = UserDefaults.standard.string(forKey: Self.hexKey),
            let rgb = Self.rgb(fromHex: hex) {
             customRGB = rgb
@@ -25,6 +37,7 @@ final class ThemeStore: ObservableObject {
     }
 
     func set(_ color: Color) {
+        if style != .standard { setStyle(.standard) }
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         guard UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a) else { return }
         customRGB = (r, g, b)
@@ -39,6 +52,14 @@ final class ThemeStore: ObservableObject {
 
     /// 当前强调色（动态色：深色模式自动提亮保证可读）
     var accentColor: Color {
+        if isChristmas {
+            // 圣诞夜空蓝金：金色强调，深浅模式都保证可读。
+            return Color(uiColor: UIColor { traits in
+                traits.userInterfaceStyle == .dark
+                    ? UIColor(red: 0.85, green: 0.70, blue: 0.42, alpha: 1)
+                    : UIColor(red: 0.62, green: 0.47, blue: 0.20, alpha: 1)
+            })
+        }
         guard let rgb = customRGB else {
             return Color(uiColor: UIColor { traits in
                 traits.userInterfaceStyle == .dark
@@ -103,6 +124,7 @@ struct ThemeView: View {
             AppBackground()
             ScrollView {
                 VStack(spacing: 20) {
+                    styleCard
                     accentCard
                     previewCard
                     if theme.isCustom {
@@ -121,6 +143,28 @@ struct ThemeView: View {
         }
         .navigationTitle("软件主题")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// 主题风格选择：默认 / 圣诞夜空蓝金，手动切换即时生效。
+    private var styleCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("主题风格")
+                .font(.title3.weight(.bold))
+            Picker("主题风格", selection: Binding(
+                get: { theme.style },
+                set: { theme.setStyle($0) })) {
+                Text("默认").tag(ThemeStore.Style.standard)
+                Text("圣诞夜空蓝金").tag(ThemeStore.Style.christmas)
+            }
+            .pickerStyle(.segmented)
+            Text(theme.isChristmas
+                 ? "深蓝夜空、金色星点与圣诞树，强调色切换为金色；小组件与灵动岛保持原样。"
+                 : "切换到圣诞主题后，背景、卡片与强调色随之变化，可随时切回。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(20)
+        .glassCard(cornerRadius: 28)
     }
 
     private var accentCard: some View {

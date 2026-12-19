@@ -694,7 +694,7 @@ enum PickupCodeParser {
             station = station.trimmingCharacters(in: .whitespaces)
             // 反复剥掉句首动词/残留词
             let prefixes = ["您的包裹", "您的快递", "您的", "包裹", "快递",
-                            "已放入", "放入", "投递", "存放在", "放在", "位于", "放", "在", "已", "请", "被",
+                            "已放入", "放入", "投递", "存放在", "放在", "位于", "放", "入", "在", "已", "请", "被",
                             "了", "的", "达", "到", "至", "于"]
             var changed = true
             while changed {

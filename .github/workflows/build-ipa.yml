@@ -66,7 +66,7 @@ jobs:
             echo ""
             echo "未签名 IPA，安装前用 AltStore/SideStore 签名；免费签名 7 天到期需续签，数据保留。"
           } > "$NOTES_FILE"
-          gh release create "$TAG" PickupCodes-unsigned.ipa \
+          gh release create "$TAG" PickupCodes-unsigned.ipa --prerelease \
             --title "取件通 $TAG" \
             --notes-file "$NOTES_FILE" \
             --target "${{ github.sha }}"

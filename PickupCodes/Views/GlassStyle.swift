@@ -184,7 +184,7 @@ struct ChristmasStars: View {
         }
         return (0..<70).map { index in
             Flake(xRatio: next(),
-                  speed: 18 + next() * 38,
+                  speed: 8 + next() * 16,
                   radius: 1.2 + next() * 2.6,
                   phase: next() * 6.283,
                   alpha: 0.35 + next() * 0.6,
@@ -201,7 +201,7 @@ struct ChristmasStars: View {
                         .truncatingRemainder(dividingBy: size.height + 40)
                     let y = travel - 20
                     let x = flake.xRatio * size.width
-                        + sin(time * 0.7 + flake.phase) * 14
+                        + sin(time * 0.35 + flake.phase) * 10
                     let color = Color(red: 0.95, green: 0.90, blue: 0.76).opacity(flake.alpha)
                     if flake.isCrystal {
                         // 六角雪花：三条交叉细线

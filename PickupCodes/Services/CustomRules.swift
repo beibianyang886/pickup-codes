@@ -37,10 +37,10 @@ let blocked = blocklist.filter {!$0.isEmpty}
 var result = items.filter { item in
 !blocked.contains { item.rawText.contains($0) || text.contains($0) && item.code == $0}
 }
-for rule in rules where!rule.keyword.isEmpty && text.contains(rule.keyword) {
+for rule in rules where !rule.keyword.isEmpty && text.contains(rule.keyword) {
 result = result.map { item in
 var item = item
-if!rule.station.isEmpty { item.station = rule.station}
+if !rule.station.isEmpty { item.station = rule.station}
 if let platform = PickupPlatform(rawValue: rule.platform) { item.platform = platform}
 return item
 }
@@ -70,7 +70,7 @@ guard let data = Data(base64Encoded: body),
 let payload = try? JSONDecoder().decode(Payload.self, from: data) else { return nil}
 var merged = rules
 var added = 0
-for rule in payload.rules where!merged.contains(where: { $0.keyword == rule.keyword && $0.station == rule.station}) {
+for rule in payload.rules where !merged.contains(where: { $0.keyword == rule.keyword && $0.station == rule.station}) {
 merged.append(Rule(keyword: String(rule.keyword.prefix(64)),
 station: String(rule.station.prefix(64)),
 platform: rule.platform))

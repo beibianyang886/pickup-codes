@@ -21,6 +21,8 @@
 		A2E95061E7207D77EB2CA1C9 /* PlatformJumpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4D7FA801F6E7D7AB2BE453D /* PlatformJumpView.swift */; };
 		A1B2C3D4E5F60718293A4B01 /* GlassStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B02 /* GlassStyle.swift */; };
 		C1B2C3D4E5F60718293A4B01 /* AutoImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B2C3D4E5F60718293A4B02 /* AutoImport.swift */; };
+		CC11C3D4E5F60718293A4B01 /* BetaFeatures.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC11C3D4E5F60718293A4B02 /* BetaFeatures.swift */; };
+		CC11C3D4E5F60718293A4B03 /* BetaViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC11C3D4E5F60718293A4B04 /* BetaViews.swift */; };
 		AA11C3D4E5F60718293A4B01 /* AIParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA11C3D4E5F60718293A4B02 /* AIParser.swift */; };
 		BB11C3D4E5F60718293A4B01 /* CustomRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB11C3D4E5F60718293A4B02 /* CustomRules.swift */; };
 		BB11C3D4E5F60718293A4B03 /* CustomRulesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB11C3D4E5F60718293A4B04 /* CustomRulesView.swift */; };
@@ -40,6 +42,8 @@
 		E1B2C3D4E5F60718293A4B0B /* PickupCodesWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E1B2C3D4E5F60718293A4B0A /* PickupCodesWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A1B2C3D4E5F60718293A4B03 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B04 /* Assets.xcassets */; };
 		F1B2C3D4E5F60718293A4B01 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = F1B2C3D4E5F60718293A4B02 /* libsqlite3.tbd */; };
+		CC11C3D4E5F60718293A4B02 /* BetaFeatures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Models/BetaFeatures.swift; sourceTree = "<group>"; };
+		CC11C3D4E5F60718293A4B04 /* BetaViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Views/BetaViews.swift; sourceTree = "<group>"; };
 		DAEC28D91DE09A278CACFA1B /* PickupCodesApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/PickupCodesApp.swift; sourceTree = "<group>"; };
 		FA2EF7AB4EC8D404250C03C4 /* PickupCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Models/PickupCode.swift; sourceTree = "<group>"; };
 		0F84EBFAED864FC5B8A14AEC /* PickupPlatform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickupCodes/Models/PickupPlatform.swift; sourceTree = "<group>"; };
@@ -99,6 +103,8 @@
 				F4D7FA801F6E7D7AB2BE453D /* PlatformJumpView.swift */,
 				A1B2C3D4E5F60718293A4B02 /* GlassStyle.swift */,
 				C1B2C3D4E5F60718293A4B02 /* AutoImport.swift */,
+				CC11C3D4E5F60718293A4B02 /* BetaFeatures.swift */,
+				CC11C3D4E5F60718293A4B04 /* BetaViews.swift */,
 				AA11C3D4E5F60718293A4B02 /* AIParser.swift */,
 				BB11C3D4E5F60718293A4B02 /* CustomRules.swift */,
 				BB11C3D4E5F60718293A4B04 /* CustomRulesView.swift */,
@@ -161,6 +167,8 @@
 				A2E95061E7207D77EB2CA1C9 /* PlatformJumpView.swift in Sources */,
 				A1B2C3D4E5F60718293A4B01 /* GlassStyle.swift in Sources */,
 				C1B2C3D4E5F60718293A4B01 /* AutoImport.swift in Sources */,
+				CC11C3D4E5F60718293A4B01 /* BetaFeatures.swift in Sources */,
+				CC11C3D4E5F60718293A4B03 /* BetaViews.swift in Sources */,
 				AA11C3D4E5F60718293A4B01 /* AIParser.swift in Sources */,
 				BB11C3D4E5F60718293A4B01 /* CustomRules.swift in Sources */,
 				BB11C3D4E5F60718293A4B03 /* CustomRulesView.swift in Sources */,

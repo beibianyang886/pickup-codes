@@ -14,11 +14,15 @@ struct UserJourneyTests {
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? fm.removeItem(at: root) }
         let preferences = UserDefaults.standard
-        let keys = ["privacy.saveSMS", "autoImport.importedFingerprints"]
+        let keys = ["privacy.saveSMS", "autoImport.importedFingerprints",
+                    "customRules.rules", "customRules.blocklist", AIParser.cloudEnabledKey]
         let saved = keys.map { preferences.object(forKey: $0) }
         defer { for (key, value) in zip(keys, saved) { preferences.set(value, forKey: key) } }
         preferences.set(false, forKey: "privacy.saveSMS")
         preferences.removeObject(forKey: keys[1])
+        preferences.set(false, forKey: AIParser.cloudEnabledKey)
+        CustomRules.rules = []
+        CustomRules.blocklist = []
         var store = PickupStore(support: root)
         check(store.codes.isEmpty && store.readyToSync, "首次安装")
         var synced: [PickupCode] = []
@@ -169,6 +173,22 @@ struct UserJourneyTests {
         check(date != nil && Calendar.current.component(.hour, from: date!) == 18, "明确的截止时间")
         check(LockerDeadline.detect("免费保管12小时，营业至22:00", now: now) == nil, "不猜测相对时长")
         check(LockerDeadline.detect("免费保管至2027-02-30 20:30", now: now) == nil, "排除无效日期")
+        let tomorrow = LockerDeadline.detect("包裹已到西门驿站，取件码K-3-2741，免费保管至明天18:00，超时收费", now: now)
+        check(tomorrow != nil && Calendar.current.component(.hour, from: tomorrow!) == 18
+              && Calendar.current.isDate(tomorrow!, inSameDayAs: now.addingTimeInterval(86400)), "免费保管相对日")
+        check(AIParser.redactingCredentials("包裹JD739201已到京东派。验证码 556677 请勿泄露")
+              == "包裹JD739201已到京东派。凭据已隐藏 请勿泄露", "凭据打码后送 AI")
+        let block = """
+        老板你的快递到了，放3号楼楼下驿站了，凭 8-2-3310 来拿，晚上十点关门
+        包裹已入柜，柜号B27，取件密码 664208，24小时内免费
+        您的包裹已到站，取 件 码 A 3 9 2 1，请到南门菜鸟驿站领取
+        包裹已到西门驿站，取件码K-3-2741，免费保管至明天18:00，超时收费
+        快递到了，取件码是八八二三，在东门超市代收点
+        """
+        let blockItems = await AIParser.parseWithFallback(block, allowCloud: false)
+        check(blockItems.map(\.code) == ["8-2-3310", "664208", "K-3-2741"], "整块逐行解析不漏条")
+        check(blockItems.first?.station == "3号楼楼下驿站", "驿站名去动词前缀")
+        check(blockItems.last?.station == "西门驿站" && blockItems.last?.freeUntil != nil, "逐行驿站不串行且识别免费期")
         let shots = AutoImport.screenshotCandidates(PickupCodeParser.parseAll(sms) + PickupCodeParser.parseAll(sms + another))
         check(shots.count == 2 && shots.allSatisfy { $0.rawText.isEmpty }, "截图批量去重并移除原文")
         let undoStore = PickupStore(support: root.appendingPathComponent("undo"))
@@ -181,6 +201,61 @@ struct UserJourneyTests {
         undoStore.undoRecent()
         check(undoStore.codes.allSatisfy { !$0.isPickedUp }, "整批撤销")
         check(await undoStore.waitForWrites(), "撤销正常保存")
+
+        // 家人分享两条驿站规则，先整块粘贴，再从链接和快捷指令重放。
+        let room1 = "【中通】一号快递房，取件码123456。"
+        let room2 = "【中通】二号快递房，取件码654321。"
+        let sameNumber = room2.replacingOccurrences(of: "654321", with: "123456")
+        CustomRules.rules = [.init(keyword: "一号快递房", station: "东门", platform: PickupPlatform.jd.rawValue),
+                             .init(keyword: "二号快递房", station: "西门")]
+        let grouped = await AIParser.parseWithFallback(room1 + room2, allowCloud: false)
+        check(grouped.map(\.station) == ["东门", "西门"], "不同短信的驿站规则互不影响")
+        check(grouped.map(\.platform) == [.jd, .sms], "平台规则仅对命中短信生效")
+        check(grouped.map(\.rawText) == [room1, room2], "保留各自原文")
+        let both = room1 + sameNumber
+        check(PickupCodeParser.parseAll(both).map(\.station) == ["东门", "西门"], "自定义站点先于去重")
+        check(PickupCodeParser.parseAll(both + both).count == 2, "同一批重复粘贴")
+        var url = URLComponents(string: "pickupcodes://import")!
+        url.queryItems = [URLQueryItem(name: "text", value: both)]
+        check(AutoImport.parseImportURL(url.url!)?.parsed.map(\.station) == ["东门", "西门"], "链接使用同一套规则")
+        store = PickupStore(support: root.appendingPathComponent("rules"))
+        check(await receive(both).contains("已导入 2"), "快捷指令同码不同站")
+        check(await receive(both).contains("未重复") && store.codes.count == 2, "同批快捷指令重放")
+        CustomRules.blocklist = ["一号快递房"]
+        check(AutoImport.parseImportURL(url.url!)?.parsed.map(\.station) == ["西门"], "链接屏蔽首条不误删第二条")
+        check(PickupCodeParser.parseAll(room1).isEmpty, "本机粘贴应用屏蔽词")
+        check(!AIParser.looksLikePickupText(room1), "被屏蔽的短信不触发 AI 兜底")
+        check(!AIParser.looksLikePickupText("【驿站】动 态 口 令123456"), "分隔的口令不触发 AI")
+        check(AIParser.looksLikePickupText("包裹已到，请凭 AB-1234 领取"), "正常短信允许兜底")
+        let aiEast = "【中通】一号快递房包裹凭 AB1234 领取。"
+        let aiWest = "【中通】二号快递房包裹凭 CD5678 领取。"
+        let simulated = [ParsedPickup(code: "AB1234"), ParsedPickup(code: "CD5678")]
+        CustomRules.blocklist = []
+        let verified = AIParser.verifiedItems(simulated + simulated, in: aiEast + aiWest, rules: CustomRules())
+        check(verified.map(\.station) == ["东门", "西门"], "多条模型结果按原文分站去重")
+        check(verified.map(\.rawText) == [aiEast, aiWest], "模型结果不保存其他短信")
+        check(AIParser.verifiedItems(simulated, in: aiEast + aiEast, rules: CustomRules()).isEmpty, "不猜测同码的原文归属")
+        CustomRules.blocklist = ["123456"]
+        check(!AIParser.looksLikePickupText("驿站取件码１２３４５６"), "全角数字不能绕过 AI 屏蔽词")
+        CustomRules.blocklist = ["一号快递房"]
+        let share = CustomRules.exportCode()
+        CustomRules.rules = []
+        CustomRules.blocklist = ["原有屏蔽词"]
+        let imported = CustomRules.importCode(" \n" + share)
+        check(imported?.rules == 2 && imported?.blocked == 1, "规则和屏蔽词分开统计")
+        check(CustomRules.importCode(share)?.rules == 0 && CustomRules.blocklist == ["原有屏蔽词", "一号快递房"], "口令重放保序")
+        check(CustomRules.importCode("invalid") == nil && CustomRules.rules.count == 2, "错误口令不覆盖")
+        CustomRules.rules = []
+        CustomRules.blocklist = ["广告"]
+        let blocksOnly = CustomRules.exportCode()
+        CustomRules.blocklist = []
+        check(CustomRules.importCode(blocksOnly)?.blocked == 1, "只分享屏蔽词也能反馈数量")
+        let modelText = "驿站电话13800138000，日期2026-06-18、20260618，尾号3322，运单号888777，凭 AB-12 34 领取"
+        for invalid in ["13800138000", "138000", "2026-06-18", "20260618", "3322", "888777", "1234", "1234-", "999999"] {
+            check(!AIParser.validate(.init(code: invalid), in: modelText), "AI 返回无效码 \(invalid)")
+        }
+        check(AIParser.validate(.init(code: "ab-1234"), in: modelText), "允许 OCR 空格和大小写差异")
+        check(!AIParser.validate(.init(code: "123456"), in: "【驿站】安全码123456"), "拒绝凭据")
         print("通过 \(checks) 项跨功能场景检查")
     }
 }

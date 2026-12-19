@@ -40,6 +40,20 @@ struct ServiceTests {
             check(web == .web, "未安装时回退网页")
             check(await PlatformJump.resolve(target) { _ in false } == .failed, "全部失败")
         }
+        let prefs = UserDefaults.standard
+        let keys = ["platformJump.order", "platformJump.hidden"]
+        let saved = keys.map { prefs.object(forKey: $0) }
+        defer { for (key, value) in zip(keys, saved) { prefs.set(value, forKey: key) } }
+        keys.forEach { prefs.removeObject(forKey: $0) }
+        let ids = Array(PlatformJump.targets.map(\.id).reversed())
+        PlatformJump.saveOrder(ids)
+        check(PlatformJump.visibleTargets.map(\.id) == ids, "保存自定义顺序")
+        ids.forEach { PlatformJump.setHidden($0, true) }
+        check(PlatformJump.visibleTargets.isEmpty, "全部关闭后不应恢复全部入口")
+        PlatformJump.setHidden(ids[1], false)
+        check(PlatformJump.visibleTargets.map(\.id) == [ids[1]], "单独恢复入口")
+        PlatformJump.setHidden(ids[0], false)
+        check(PlatformJump.visibleTargets.map(\.id) == Array(ids.prefix(2)), "恢复后保留原顺序")
         let guide = try String(contentsOfFile: "PickupCodes/Views/OnboardingView.swift", encoding: .utf8)
         for index in 1...5 {
             let data: Data

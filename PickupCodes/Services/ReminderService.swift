@@ -32,9 +32,7 @@ enum ReminderService {
         guard UserDefaults.standard.bool(forKey: activityWindowKey) else { return true }
         let start = UserDefaults.standard.object(forKey: activityWindowStartKey) as? Int ?? 17 * 60 + 30
         let end = UserDefaults.standard.object(forKey: activityWindowEndKey) as? Int ?? 22 * 60
-        let now = Calendar.current.component(.hour, from: Date()) * 60
-            + Calendar.current.component(.minute, from: Date())
-        return start <= end ? (now >= start && now < end) : (now >= start || now < end)
+        return ActivityWindow(start: start, end: end).contains(Date())
     }
     static var isEnabled: Bool {
         UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true

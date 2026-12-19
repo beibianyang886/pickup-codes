@@ -863,7 +863,7 @@ struct PickupCodeListView: View {
                 guard !AutoImport.isImported(fingerprint: fingerprint),
                       !AutoImport.isDismissed(fingerprint: fingerprint) else { return }
                 Task { @MainActor in
-                let parsed = await AIParser.parseWithFallback(text)
+                let parsed = await AIParser.parseWithFallback(text, channel: "剪贴板")
                 do {
                     guard UIPasteboard.general.changeCount == count,
                           !AutoImport.isImported(fingerprint: fingerprint),

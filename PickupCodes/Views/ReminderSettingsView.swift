@@ -71,10 +71,14 @@ struct ReminderSettingsView: View {
             }
             Section {
                 Toggle("灵动岛和锁屏实时活动隐藏码与站名", isOn: $hideActivity)
-                Toggle("灵动岛仅在取件时段显示", isOn: $windowEnabled)
+                Toggle("按取件时段更新灵动岛", isOn: $windowEnabled)
                 if windowEnabled {
                     DatePicker("开始", selection: minuteBinding($windowStart), displayedComponents: .hourAndMinute)
                     DatePicker("结束", selection: minuteBinding($windowEnd), displayedComponents: .hourAndMinute)
+                    Text(windowStart == windowEnd
+                         ? "开始和结束相同，实时活动将不显示。"
+                         : "支持跨午夜。停留在前台时按时段更新，后台可能要等再次打开应用或导入包裹后才更新。")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 Toggle("通知仅显示件数", isOn: $privateMode)
                 Toggle("新记录保存短信原文", isOn: $saveSMS)

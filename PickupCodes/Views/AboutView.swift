@@ -15,6 +15,7 @@ struct AboutView: View {
     @AppStorage(ReminderService.enabledKey)
     private var reminderEnabled = true
     @AppStorage("privacy.exportSMS") private var exportSMS = true
+    @State private var ruleSummary = ""
     @State private var importPreview: BackupService.BackupFile?
     @State private var confirmLegacy = false
     @State private var exportDocument: BackupDocument?
@@ -281,7 +282,12 @@ struct AboutView: View {
 
             NavigationLink { CustomRulesView() } label: {
                 settingsRow(icon: "text.magnifyingglass", title: "自定义识别规则",
-                            value: CustomRules.rules.isEmpty ? "未设置" : "\(CustomRules.rules.count) 条")
+                            value: ruleSummary)
+                    .onAppear {
+                        let rules = CustomRules.rules.count
+                        let blocked = CustomRules.blocklist.count
+                        ruleSummary = rules + blocked == 0 ? "未设置" : "\(rules) 条规则 · \(blocked) 个屏蔽词"
+                    }
             }
             .buttonStyle(PressableScaleButtonStyle())
             Divider()
@@ -496,7 +502,7 @@ struct AboutView: View {
     // MARK: - 说明卡
 
     private var noteCard: some View {
-        Text("个人自用。取件码数据只保存在本机，不上传服务器；平台取件通过各平台 App 的公开 scheme 跳转，京东、抖音暂无取件码直达页，跳到订单 /「我的」页后手动查找。桌面小组件与灵动岛需 App Group（\(WidgetShared.appGroupID)）权限，签名时请保留 entitlements。")
+        Text("取件记录保存在本机。主动启用云端 AI 后，未能在本机识别的取件短信可能发送到你设置的接口。截图仅在本机识别。平台取件通过各平台 App 的公开 scheme 跳转，京东、抖音暂无取件码直达页，跳到订单 /「我的」页后手动查找。桌面小组件与灵动岛需 App Group（\(WidgetShared.appGroupID)）权限，签名时请保留 entitlements。")
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .lineSpacing(4)

@@ -6,6 +6,13 @@ struct ContentView: View {
     @ObservedObject private var theme = ThemeStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(ReminderService.activityWindowKey) private var windowEnabled = false
+    @AppStorage(ReminderService.activityWindowStartKey) private var windowStart = 17 * 60 + 30
+    @AppStorage(ReminderService.activityWindowEndKey) private var windowEnd = 22 * 60
+    private var activeWindow: ActivityWindow? {
+        guard scenePhase == .active, windowEnabled else { return nil }
+        return ActivityWindow(start: windowStart, end: windowEnd)
+    }
     private var codes: [PickupCode] { store.codes }
 
     @State private var selection = 0
@@ -143,6 +150,16 @@ struct ContentView: View {
         .task {
             applyWidgetPickedQueue()
             if store.readyToSync { ReminderService.sync(codes: codes) }
+        }
+        // 保持前台时也要跨过时段边界。只等下一个边界，退到后台或改设置时取消。
+        .task(id: activeWindow) {
+            guard let window = activeWindow else { return }
+            while !Task.isCancelled, let boundary = window.nextBoundary(after: Date()) {
+                let delay = max(0.1, boundary.timeIntervalSinceNow)
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                guard !Task.isCancelled, activeWindow == window else { return }
+                if store.readyToSync { ReminderService.sync(codes: store.codes) }
+            }
         }
         // 回前台重新核对灵动岛和提醒，即使没有增删取件码。
         .onChangeCompat(of: scenePhase) { phase in

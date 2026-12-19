@@ -63,9 +63,13 @@ enum PickupOrder: String, CaseIterable {
 }
 
 enum LockerDeadline {
-    /// 仅识别带明确日期的免费保管截止时间。相对时长需用户指定起算时刻。
+    /// 识别带明确月日或「今天/明天/后天+时刻」的免费保管截止时间。
+    /// 「免费保管24小时」这类相对时长不起算猜测。
     static func detect(_ text: String, now: Date = Date(), calendar: Calendar = .current) -> Date? {
         let input = text.folding(options: .widthInsensitive, locale: nil)
+        if let relative = relativeDayDeadline(input, now: now, calendar: calendar) {
+            return relative
+        }
         let pattern = #"(?:免费(?:保管|存放|保存|寄存)?(?:期)?(?:截止至|截至|到期时间|截止|至|到)|收费开始时间)[为是: ]*(?:(\d{4})[年/-])?(\d{1,2})[月/-](\d{1,2})日?\s*(\d{1,2}):(\d{2})(?!\d)"#
         guard let re = try? NSRegularExpression(pattern: pattern),
               let match = re.firstMatch(in: input, range: NSRange(input.startIndex..., in: input)) else { return nil }
@@ -78,6 +82,23 @@ enum LockerDeadline {
         let parts = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)
         guard parts.isValidDate(in: calendar), let date = calendar.date(from: parts),
               date >= now.addingTimeInterval(-86400), date < now.addingTimeInterval(366 * 86400) else { return nil }
+        return date
+    }
+
+    /// 「免费保管至明天18:00」「后天 9:30 前免费」等相对日写法，按导入时刻换算。
+    private static func relativeDayDeadline(_ input: String, now: Date, calendar: Calendar) -> Date? {
+        let pattern = #"(?:免费(?:保管|存放|保存|寄存)?(?:期)?(?:截止至|截至|截止|至|到)?[为是: ]*)(今天|今日|明天|明日|后天)\s*(\d{1,2}):(\d{2})(?!\d)"#
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let match = re.firstMatch(in: input, range: NSRange(input.startIndex..., in: input)),
+              let dayRange = Range(match.range(at: 1), in: input),
+              let hourRange = Range(match.range(at: 2), in: input),
+              let minuteRange = Range(match.range(at: 3), in: input),
+              let hour = Int(input[hourRange]), let minute = Int(input[minuteRange]),
+              (0...23).contains(hour), (0...59).contains(minute) else { return nil }
+        let offset = ["今天": 0, "今日": 0, "明天": 1, "明日": 1, "后天": 2][String(input[dayRange])] ?? 0
+        guard let day = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: now)),
+              let date = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day),
+              date >= now.addingTimeInterval(-86400) else { return nil }
         return date
     }
 }

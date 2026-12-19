@@ -203,7 +203,7 @@ struct AddPickupCodeView: View {
                     let text = try await Task.detached(priority: .userInitiated) {
                         try ScreenshotReader.recognize(data)
                     }.value
-                    let parsed = await AIParser.parseWithFallback(text, allowCloud: false)
+                    let parsed = await AIParser.parseWithFallback(text, allowCloud: false, channel: "截图识别")
                     if parsed.isEmpty { missed.append(index + 1) }
                     if !text.isEmpty { texts.append(text) }
                     hits.append(contentsOf: parsed)
@@ -228,7 +228,7 @@ struct AddPickupCodeView: View {
         isParsing = true
         Task { @MainActor in
             defer { isParsing = false }
-            var results = await AIParser.parseWithFallback(source, allowCloud: !fromScreenshot)
+            var results = await AIParser.parseWithFallback(source, allowCloud: !fromScreenshot, channel: fromScreenshot ? "截图识别" : "粘贴导入")
             guard source == smsText else { return }
             if fromScreenshot {
                 for index in results.indices { results[index].rawText = "" }

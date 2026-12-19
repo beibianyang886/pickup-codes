@@ -163,7 +163,7 @@ enum AutoImport {
                                        carrier: parsed.carrier,
                                        platform: parsed.platform,
                                        note: parsed.note,
-                                       rawText: ownRawText, freeUntil: parsed.freeUntil))
+                                       rawText: ownRawText, freeUntil: parsed.freeUntil, aiParsed: parsed.aiParsed))
         }
         let count = newItems.count
         guard count > 0 else { return 0 }
@@ -198,7 +198,7 @@ enum AutoImport {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "未识别到取件码" }
         // 规则优先，解析不出时 AI 兜底（本机优先，云端需用户开启）
-        let parsed = await AIParser.parseWithFallback(text)
+        let parsed = await AIParser.parseWithFallback(text, channel: "后台导入")
         guard !parsed.isEmpty else { return "未识别到取件码" }
         guard !store.needsRecovery else {
             return "取件通数据待恢复，请解锁后打开取件通按提示恢复，再重新导入"
@@ -220,7 +220,8 @@ enum AutoImport {
             markImported(fingerprint: fingerprint(of: text))
             return "识别到的取件码都已在列表中，未重复导入"
         }
-        return "已导入 \(inserted) 个取件码" + (ambiguous ? "，含同码包裹，请核对" : "")
+        let aiCount = candidates.filter(\.aiParsed).count
+        return "已导入 \(inserted) 个取件码" + (aiCount > 0 ? "，其中 \(aiCount) 个由 AI 解析" : "") + (ambiguous ? "，含同码包裹，请核对" : "")
     }
 
     // MARK: - URL scheme 导入

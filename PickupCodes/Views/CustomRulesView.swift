@@ -31,14 +31,16 @@ struct CustomRulesView: View {
                 TextField("短信关键词（如 1号快递房）", text: $newKeyword)
                 TextField("归到驿站（如 小区东门）", text: $newStation)
                 Button("添加规则") {
-                    let keyword = newKeyword.trimmingCharacters(in: .whitespaces)
-                    let station = newStation.trimmingCharacters(in: .whitespaces)
+                    let keyword = CustomRules.clean(newKeyword)
+                    let station = CustomRules.clean(newStation)
                     guard !keyword.isEmpty, !station.isEmpty else { return }
                     rules.append(.init(keyword: keyword, station: station))
                     CustomRules.rules = rules
                     newKeyword = ""; newStation = ""
                 }
-                .disabled(newKeyword.isEmpty || newStation.isEmpty)
+                .disabled(CustomRules.clean(newKeyword).isEmpty || CustomRules.clean(newStation).isEmpty ||
+                          rules.contains { $0.keyword == CustomRules.clean(newKeyword) &&
+                              $0.station == CustomRules.clean(newStation) && $0.platform.isEmpty })
             } header: {
                 Text("关键词规则")
             } footer: {
@@ -53,13 +55,13 @@ struct CustomRulesView: View {
                     }
                 TextField("屏蔽词（误识别内容）", text: $newBlock)
                 Button("添加屏蔽词") {
-                    let word = newBlock.trimmingCharacters(in: .whitespaces)
+                    let word = CustomRules.clean(newBlock)
                     guard !word.isEmpty, !blocklist.contains(word) else { return }
                     blocklist.append(word)
                     CustomRules.blocklist = blocklist
                     newBlock = ""
                 }
-                .disabled(newBlock.isEmpty)
+                .disabled(CustomRules.clean(newBlock).isEmpty || blocklist.contains(CustomRules.clean(newBlock)))
             } header: {
                 Text("屏蔽词")
             }
@@ -77,7 +79,7 @@ struct CustomRulesView: View {
                         rules = CustomRules.rules
                         blocklist = CustomRules.blocklist
                         importText = ""
-                        message = "已导入 \(added) 条规则"
+                        message = "新增 \(added.rules) 条规则、\(added.blocked) 个屏蔽词"
                     } else {
                         message = "口令无效，请检查是否完整复制"
                     }

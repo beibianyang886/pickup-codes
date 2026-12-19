@@ -99,8 +99,7 @@ enum PlatformJump {
 
     static var visibleTargets: [Target] {
         let hidden = Set(UserDefaults.standard.stringArray(forKey: hiddenKey) ?? [])
-        let visible = orderedTargets.filter { !hidden.contains($0.id) }
-        return visible.isEmpty ? orderedTargets : visible
+        return orderedTargets.filter { !hidden.contains($0.id) }
     }
 
     static func saveOrder(_ ids: [String]) {

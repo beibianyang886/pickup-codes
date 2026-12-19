@@ -186,6 +186,9 @@ struct PickupCodeDetailView: View {
     private var infoCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             infoRow("添加时间", item.createdAt.formatted(date: .abbreviated, time: .shortened))
+            if item.aiParsed {
+                infoRow("解析方式", "AI 解析")
+            }
             if let pickedUpAt = item.pickedUpAt {
                 infoRow("取件时间", pickedUpAt.formatted(date: .abbreviated, time: .shortened))
             }

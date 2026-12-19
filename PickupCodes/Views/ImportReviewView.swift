@@ -54,7 +54,7 @@ struct ImportReviewView: View {
         return NavigationStack {
             List {
                 Section {
-                    Text("已选 \(chosen.count) 条有效记录，可新增 \(fresh.count) 条。无效的记录会跳过。")
+                    Text("已选 \(chosen.count) 条有效记录，可新增 \(fresh.count) 条\(chosen.contains(where: \.aiParsed) ? "，其中 \(chosen.filter(\.aiParsed).count) 条由 AI 解析" : "")。无效的记录会跳过。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     HStack {
@@ -74,6 +74,10 @@ struct ImportReviewView: View {
                     let item = items[index]
                     let key = AutoImport.duplicateKey(code: item.code, station: item.station)
                     Section {
+                        if item.aiParsed {
+                            Label("AI 解析", systemImage: "sparkles")
+                                .font(.caption).foregroundStyle(.purple)
+                        }
                         Toggle("导入第 \(index + 1) 条", isOn: Binding(
                             get: { selected.contains(index) },
                             set: { if $0 { selected.insert(index) } else { selected.remove(index) } }

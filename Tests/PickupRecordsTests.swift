@@ -10,6 +10,23 @@ enum PickupRecordsTests {
         }
         let now = Date(timeIntervalSince1970: 1_800_000_000.75)
         let hour: TimeInterval = 3600
+        var clock = Calendar(identifier: .gregorian)
+        clock.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        func at(_ hour: Int, _ minute: Int, day: Int = 1) -> Date {
+            clock.date(from: DateComponents(year: 2026, month: 1, day: day, hour: hour, minute: minute))!
+        }
+        let evening = ActivityWindow(start: 1050, end: 1320)
+        check("时段开始前", !evening.contains(at(17, 29), calendar: clock))
+        check("开始时刻包含在内", evening.contains(at(17, 30), calendar: clock))
+        check("结束时刻不包含在内", !evening.contains(at(22, 0), calendar: clock))
+        check("时段内下一次更新", evening.nextBoundary(after: at(17, 30), calendar: clock) == at(22, 0))
+        check("结束后等次日", evening.nextBoundary(after: at(22, 0), calendar: clock) == at(17, 30, day: 2))
+        let overnight = ActivityWindow(start: 1320, end: 90)
+        check("跨午夜仍显示", overnight.contains(at(0, 30), calendar: clock))
+        check("跨午夜按次日结束", overnight.nextBoundary(after: at(23, 30), calendar: clock) == at(1, 30, day: 2))
+        check("凌晨结束后等待当晚", overnight.nextBoundary(after: at(1, 30), calendar: clock) == at(22, 0))
+        let empty = ActivityWindow(start: 360, end: 360)
+        check("起止相同不显示也不唤醒", !empty.contains(now) && empty.nextBoundary(after: now) == nil)
         let sms = PickupCode(code: "0000", createdAt: now)
         let east = PickupCode(code: "A-1-7788", station: "东门", carrier: "圆通",
                               platform: .jd, createdAt: now - 3 * hour, note: "衣服", rawText: "原文")

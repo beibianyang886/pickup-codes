@@ -28,6 +28,7 @@ struct PickupCode: Codable, Identifiable, Equatable, Hashable {
     var snoozedUntil: Date?
     var pinned = false
     var freeUntil: Date?
+    var aiParsed = false
 
     var platform: PickupPlatform {
         get { PickupPlatform(rawValue: platformRaw) ?? .other }
@@ -43,7 +44,7 @@ struct PickupCode: Codable, Identifiable, Equatable, Hashable {
          isPickedUp: Bool = false,
          pickedUpAt: Date? = nil,
          note: String = "",
-         rawText: String = "", freeUntil: Date? = nil) {
+         rawText: String = "", freeUntil: Date? = nil, aiParsed: Bool = false) {
         self.uuid = uuid
         self.code = code
         self.station = station
@@ -55,6 +56,7 @@ struct PickupCode: Codable, Identifiable, Equatable, Hashable {
         self.note = note
         self.rawText = rawText
         self.freeUntil = freeUntil
+        self.aiParsed = aiParsed
     }
 
     // 容错解码：旧备份 / 未来字段缺失时给默认值，不整批失败。
@@ -73,6 +75,7 @@ struct PickupCode: Codable, Identifiable, Equatable, Hashable {
         snoozedUntil = try c.decodeIfPresent(Date.self, forKey: .snoozedUntil)
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
         freeUntil = try c.decodeIfPresent(Date.self, forKey: .freeUntil)
+        aiParsed = try c.decodeIfPresent(Bool.self, forKey: .aiParsed) ?? false
         deletedAt = try c.decodeIfPresent(Date.self, forKey: .deletedAt)
         rawText = try c.decodeIfPresent(String.self, forKey: .rawText) ?? ""
     }
@@ -229,6 +232,25 @@ struct PendingSummary {
             .sorted { $0.createdAt > $1.createdAt }
             .prefix(4).map { $0 }
         oldest = earliest
+    }
+}
+
+/// 本地时间的左闭右开区间。起止相同表示空时段。
+struct ActivityWindow: Equatable {
+    let start: Int
+    let end: Int
+
+    func contains(_ date: Date, calendar: Calendar = .current) -> Bool {
+        let minute = calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
+        return start <= end ? (minute >= start && minute < end) : (minute >= start || minute < end)
+    }
+
+    func nextBoundary(after date: Date, calendar: Calendar = .current) -> Date? {
+        guard start != end else { return nil }
+        let next = contains(date, calendar: calendar) ? end : start
+        guard (0..<1440).contains(next) else { return nil }
+        let time = DateComponents(hour: next / 60, minute: next % 60, second: 0)
+        return calendar.nextDate(after: date, matching: time, matchingPolicy: .nextTime)
     }
 }
 

@@ -19,7 +19,7 @@ struct PlatformJumpView: View {
     @State private var jumpFeedback = 0
     @State private var entranceGeneration = 0
     @State private var showingEdit = false
-    @State private var refreshToken = 0
+    @State private var visibleTargets = PlatformJump.visibleTargets
 
     /// 图标网格：每格最小 80pt，iPhone 上自然排成 3–4 列
     private let columns = [
@@ -32,12 +32,16 @@ struct PlatformJumpView: View {
                 AppBackground()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
-                        Text("点图标直接跳到对应平台的取件码 / 身份码页，没装 App 时打开网页版。")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        if visibleTargets.isEmpty {
+                            Button("已隐藏全部入口，点此重新选择") { showingEdit = true }
+                        } else {
+                            Text("点图标直接跳到对应平台的取件码 / 身份码页，没装 App 时打开网页版。")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
 
-                        platformGrid
-                            .id(entranceGeneration * 1000 + refreshToken)
+                            platformGrid
+                                .id(entranceGeneration)
+                        }
 
                         if !lastJumpMessage.isEmpty {
                             Text(lastJumpMessage)
@@ -63,7 +67,11 @@ struct PlatformJumpView: View {
                     Button("编辑入口") { showingEdit = true }
                 }
             }
-            .sheet(isPresented: $showingEdit, onDismiss: { refreshToken += 1 }) {
+            .sheet(isPresented: $showingEdit, onDismiss: {
+                lastJumpMessage = ""
+                visibleTargets = PlatformJump.visibleTargets
+                entranceGeneration += 1
+            }) {
                 PlatformEditView()
             }
             .sensoryFeedbackCompat(.impactLight, trigger: jumpFeedback)
@@ -80,7 +88,7 @@ struct PlatformJumpView: View {
     /// 平台 App 图标平铺网格（无玻璃卡片背景）
     private var platformGrid: some View {
         LazyVGrid(columns: columns, spacing: 24) {
-            ForEach(Array(PlatformJump.visibleTargets.enumerated()), id: \.element.id) { index, target in
+            ForEach(Array(visibleTargets.enumerated()), id: \.element.id) { index, target in
                 PlatformIconCell(target: target, index: index) {
                     jumpFeedback += 1
                     Task {

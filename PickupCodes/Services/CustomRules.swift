@@ -56,6 +56,26 @@ struct CustomRules {
         .init(keyword: "丰巢", station: "丰巢柜"),
         .init(keyword: "妈妈驿站", station: "妈妈驿站"),
         .init(keyword: "兔喜生活", station: "兔喜生活"),
+        .init(keyword: "兔喜快递", station: "兔喜快递超市"),
+        .init(keyword: "小兵驿站", station: "小兵驿站"),
+        .init(keyword: "蓝店", station: "蓝店驿站"),
+        .init(keyword: "熊猫快收", station: "熊猫快收"),
+        .init(keyword: "驿收发", station: "驿收发"),
+        .init(keyword: "速递易", station: "速递易"),
+        .init(keyword: "中邮驿站", station: "中邮驿站"),
+        .init(keyword: "邮政驿站", station: "邮政驿站"),
+        .init(keyword: "喵站", station: "", platform: "淘宝/菜鸟"),
+        .init(keyword: "菜鸟乡村", station: "", platform: "淘宝/菜鸟"),
+        // 快递公司名只作兜底归类（放平台名之前，明写平台时以平台为准）
+        .init(keyword: "顺丰", station: "", platform: "其他"),
+        .init(keyword: "中通快递", station: "", platform: "其他"),
+        .init(keyword: "圆通速递", station: "", platform: "其他"),
+        .init(keyword: "申通快递", station: "", platform: "其他"),
+        .init(keyword: "韵达快递", station: "", platform: "其他"),
+        .init(keyword: "极兔速递", station: "", platform: "其他"),
+        .init(keyword: "德邦快递", station: "", platform: "其他"),
+        .init(keyword: "邮政快递", station: "", platform: "其他"),
+        .init(keyword: "EMS", station: "", platform: "其他"),
         .init(keyword: "多多买菜", station: "", platform: "拼多多"),
         .init(keyword: "拼多多", station: "", platform: "拼多多"),
         .init(keyword: "天猫", station: "", platform: "淘宝/菜鸟"),
@@ -64,10 +84,25 @@ struct CustomRules {
         .init(keyword: "京东物流", station: "", platform: "京东"),
         .init(keyword: "抖音电商", station: "", platform: "抖音"),
         .init(keyword: "抖音", station: "", platform: "抖音"),
+        .init(keyword: "闲鱼", station: "", platform: "淘宝/菜鸟"),
+        .init(keyword: "快手", station: "", platform: "其他"),
+        .init(keyword: "唯品会", station: "", platform: "其他"),
+        .init(keyword: "得物", station: "", platform: "其他"),
+        .init(keyword: "苏宁易购", station: "", platform: "其他"),
+        .init(keyword: "美团优选", station: "", platform: "其他"),
+        .init(keyword: "盒马", station: "", platform: "其他"),
+        .init(keyword: "小红书", station: "", platform: "其他"),
     ]
 
-    static let presetBlocklist = ["退订", "优惠券", "抽奖", "贷款",
-                                  "信用卡", "积分兑换", "免费领取", "限时秒杀"]
+    /// 屏蔽词只放取件短信几乎不会出现的强营销词。
+    /// 「退订」「优惠券」曾在包内，但正规取件短信常带
+    /// 「退订回T」尾巴、也会夹带优惠券广告，会误杀取件码，已移除。
+    static let presetBlocklist = ["抽奖", "中奖", "贷款", "借款",
+                                  "信用卡", "办卡", "刷单", "博彩",
+                                  "积分兑换", "免费领取", "限时秒杀", "代开发票"]
+
+    /// 旧版规则包带入、会误杀取件短信的屏蔽词，重新导入时自动清掉。
+    static let riskyBlocklist = ["退订", "优惠券"]
 
     /// 一键导入通用规则：与现有规则合并去重，返回新增条数。
     @discardableResult
@@ -81,6 +116,7 @@ struct CustomRules {
             addedRules += 1
         }
         var words = blocklist
+        words.removeAll { riskyBlocklist.contains($0) }
         var addedBlocked = 0
         for word in presetBlocklist where !words.contains(word) {
             words.append(word)

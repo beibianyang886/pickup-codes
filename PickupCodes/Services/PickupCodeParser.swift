@@ -216,7 +216,7 @@ enum PickupCodeParser {
     private static func parseSegment(_ segment: String, knownCodes: [String]? = nil) -> [ParsedPickup] {
         // 在途/派件提醒没有取件标签与到站表述时直接跳过，
         // 避免把运单号、派件员尾号误报成取件码。
-        let transit = ["正在派件", "派送中", "即将送达", "已发货", "已揽收", "运输中", "正在配送"]
+        let transit = ["正在派件", "派送中", "即将送达", "已发货", "已揽收", "运输中", "正在配送", "在途"]
         let arrived = ["已到", "已放入", "已存入", "已暂存", "已入库",
                        "请取件", "请凭", "取件码", "开柜码", "提货码", "自提码", "取货码"]
         if transit.contains(where: { segment.contains($0) }),

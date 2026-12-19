@@ -41,10 +41,11 @@ struct ContentView: View {
     }
 
     /// 积雪水平内缩：iOS 26 液态玻璃悬浮栏左右各内缩约 21pt，
-    /// 低版本常规栏全宽贴边。
+    /// 栏顶圆角还会再收窄，积雪内缩 36pt 才不超出栏体范围；
+    /// 低版本常规栏全宽贴边，内缩 10pt 避开屏幕边缘。
     private var tabSnowInset: CGFloat {
-        if #available(iOS 26, *) { return 21 }
-        return 0
+        if #available(iOS 26, *) { return 36 }
+        return 10
     }
 
     private var mainTabs: some View {
@@ -82,7 +83,7 @@ struct ContentView: View {
             if theme.isChristmas {
                 ChristmasTabSnow()
                     .padding(.horizontal, tabSnowInset)
-                    .padding(.bottom, 43)
+                    .padding(.bottom, 40)
             }
         }
         .alert("本机存储提醒", isPresented: Binding(

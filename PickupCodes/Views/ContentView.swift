@@ -40,6 +40,13 @@ struct ContentView: View {
         .preferredColorScheme(theme.isChristmas ? .dark : nil)
     }
 
+    /// 积雪水平内缩：iOS 26 液态玻璃悬浮栏左右各内缩约 21pt，
+    /// 低版本常规栏全宽贴边。
+    private var tabSnowInset: CGFloat {
+        if #available(iOS 26, *) { return 21 }
+        return 0
+    }
+
     private var mainTabs: some View {
         // iOS 26 上系统 Tab 栏自动采用液态玻璃悬浮样式；
         // 低版本为常规 Tab 栏。切换带弹性动画与轻触感。
@@ -66,13 +73,16 @@ struct ContentView: View {
                 .tag(3)
         }
         .tint(AppPalette.accent)
-        // 圣诞主题：Tab 栏顶积雪+小雪人。overlay 底边在安全区
-        // 下沿，栏顶距安全区下沿约 49pt（悬浮玻璃栏与常规栏
-        // 一致），上抬 45pt 让雪堆底边压住栏顶 4pt。
+        // 圣诞主题：Tab 栏顶积雪+小雪人，只落在栏体上。
+        // overlay 底边在安全区下沿，栏顶距安全区下沿约 49pt
+        // （悬浮玻璃栏与常规栏一致），上抬 43pt 让雪堆底边
+        // 压住栏顶；水平内缩对齐液态玻璃栏的左右边（实测
+        // 约 21pt），常规全宽栏不内缩。
         .overlay(alignment: .bottom) {
             if theme.isChristmas {
                 ChristmasTabSnow()
-                    .padding(.bottom, 45)
+                    .padding(.horizontal, tabSnowInset)
+                    .padding(.bottom, 43)
             }
         }
         .alert("本机存储提醒", isPresented: Binding(
@@ -118,7 +128,9 @@ struct ContentView: View {
         .overlay {
             if showingSplash && !reduceMotion {
                 SplashView { dismissSplash() }
-                    .transition(.opacity.combined(with: .scale(scale: 1.04)))
+                    // 只淡出不缩放：带缩放的长淡出会让开屏图标/标题
+                    // 半透明残影叠在首页空状态上形成鬼影。
+                    .transition(.opacity)
                     .zIndex(1)
             }
         }
@@ -208,7 +220,7 @@ struct ContentView: View {
 
     private func dismissSplash() {
         guard showingSplash else { return }
-        withAnimation(.easeInOut(duration: 0.45)) {
+        withAnimation(.easeOut(duration: 0.28)) {
             showingSplash = false
         }
     }

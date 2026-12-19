@@ -239,10 +239,11 @@ struct ChristmasTabSnow: View {
             let shade = Color(red: 0.78, green: 0.84, blue: 0.96)
 
             // 雪堆：大小不一的椭圆沿栏顶叠出起伏，底部填平
+            // 两端雪堆压低收尖，顺着栏体圆角收尾，不外溢到背景
             let mounds: [(x: Double, rx: Double, ry: Double)] = [
-                (0.04, 46, 13), (0.16, 58, 17), (0.30, 50, 12),
-                (0.43, 62, 16), (0.57, 52, 12), (0.69, 58, 15),
-                (0.81, 50, 12), (0.93, 54, 14), (1.02, 44, 11)
+                (0.03, 34, 8), (0.14, 54, 15), (0.28, 50, 12),
+                (0.42, 62, 16), (0.56, 52, 12), (0.68, 58, 15),
+                (0.80, 50, 12), (0.91, 52, 13), (0.99, 32, 8)
             ]
             for mound in mounds {
                 let cx = mound.x * size.width
@@ -252,11 +253,13 @@ struct ChristmasTabSnow: View {
                     with: .color(snow))
             }
             context.fill(
-                Path(CGRect(x: 0, y: base - 6, width: size.width, height: 6)),
+                Path(roundedRect: CGRect(x: 2, y: base - 6, width: size.width - 4, height: 6),
+                     cornerRadius: 3),
                 with: .color(snow))
             // 雪堆下缘一抹淡蓝影，和深色栏体分开
             context.fill(
-                Path(CGRect(x: 0, y: base - 2.5, width: size.width, height: 2.5)),
+                Path(roundedRect: CGRect(x: 2, y: base - 2.5, width: size.width - 4, height: 2.5),
+                     cornerRadius: 1.25),
                 with: .color(shade.opacity(0.55)))
 
             // 小雪人：坐在右侧雪堆上

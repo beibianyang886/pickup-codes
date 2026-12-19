@@ -162,23 +162,63 @@ struct AppBackground: View {
     }
 }
 
-/// 圣诞主题静态星点（确定性伪随机位置，不做动画，iOS 16 不掉帧）。
+/// 圣诞主题动态飘雪：TimelineView 驱动雪花下落+横向摇摆，
+/// 数量克制（70 片）保帧率；开启「减弱动态效果」时静止。
 struct ChristmasStars: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Flake {
+        let xRatio: Double
+        let speed: Double
+        let radius: Double
+        let phase: Double
+        let alpha: Double
+        let isCrystal: Bool
+    }
+
+    private static let flakes: [Flake] = {
+        var seed: UInt64 = 0x9E3779B97F4A7C15
+        func next() -> Double {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Double(seed >> 33) / Double(UInt32.max)
+        }
+        return (0..<70).map { index in
+            Flake(xRatio: next(),
+                  speed: 18 + next() * 38,
+                  radius: 1.2 + next() * 2.6,
+                  phase: next() * 6.283,
+                  alpha: 0.35 + next() * 0.6,
+                  isCrystal: index % 9 == 0)
+        }
+    }()
+
     var body: some View {
-        Canvas { context, size in
-            var seed: UInt64 = 0x9E3779B97F4A7C15
-            func next() -> Double {
-                seed = seed &* 6364136223846793005 &+ 1442695040888963407
-                return Double(seed >> 33) / Double(UInt32.max)
-            }
-            for _ in 0..<110 {
-                let x = next() * size.width
-                let y = next() * size.height
-                let r = 0.8 + next() * 1.8
-                let alpha = 0.25 + next() * 0.65
-                context.fill(
-                    Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
-                    with: .color(Color(red: 0.92, green: 0.80, blue: 0.52).opacity(alpha)))
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
+            Canvas { context, size in
+                let time = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
+                for flake in Self.flakes {
+                    let travel = (time * flake.speed + flake.phase * 120)
+                        .truncatingRemainder(dividingBy: size.height + 40)
+                    let y = travel - 20
+                    let x = flake.xRatio * size.width
+                        + sin(time * 0.7 + flake.phase) * 14
+                    let color = Color(red: 0.95, green: 0.90, blue: 0.76).opacity(flake.alpha)
+                    if flake.isCrystal {
+                        // 六角雪花：三条交叉细线
+                        let r = flake.radius * 3.2
+                        for angle in [0.0, 1.047, 2.094] {
+                            var path = Path()
+                            path.move(to: CGPoint(x: x - cos(angle) * r, y: y - sin(angle) * r))
+                            path.addLine(to: CGPoint(x: x + cos(angle) * r, y: y + sin(angle) * r))
+                            context.stroke(path, with: .color(color), lineWidth: 1.1)
+                        }
+                    } else {
+                        context.fill(
+                            Path(ellipseIn: CGRect(x: x - flake.radius, y: y - flake.radius,
+                                                   width: flake.radius * 2, height: flake.radius * 2)),
+                            with: .color(color))
+                    }
+                }
             }
         }
         .allowsHitTesting(false)

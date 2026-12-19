@@ -561,7 +561,7 @@ enum PickupCodeParser {
         // 凭码/输入/扫码 123456 取件
         "(?:凭码|输入|扫码)\\s*([\(digits)][-－−‐‑–—\(digits)]{3,11})\\s*(?:取件|开柜|提货)",
         // 复合区域码：取件码大件区-12 / 提货码冷链-05 / 自提码灯条A-15
-        "(?:取件码|提货码|自提码|取货码|货架码|货位号)(?:为|是)?[：:\\s]*((?:大件区|冷链区|冷藏区|冷冻区|常温区|生鲜区|冷链|生鲜|灯条)[-－]?[\(letters)]?[\(digits)]{1,4})"
+        "(?:取件码|提货码|自提码|取货码|货架码|货位号)(?:为|是)?[：:\\s]*((?:大件区|冷链区|冷藏区|冷冻区|常温区|生鲜区|冷链|生鲜|灯条)[-－]?[\(letters)]?[-－]?[\(digits)]{1,4})"
     ].map { try! NSRegularExpression(pattern: $0) }
 
     /// 裸格式：必须有取件上下文
@@ -576,7 +576,7 @@ enum PickupCodeParser {
 
     /// 裸字母+数字码：京东 JD552108 式（需取件上下文，见调用处）
     private static let bareAlphaPattern = try! NSRegularExpression(
-        pattern: "(?<![-－−‐‑–—\(alphanumerics)])([\(letters)]{1,3}[\(digits)]{4,8})(?![-－−‐‑–—\(alphanumerics)])")
+        pattern: "(?:^|[^A-Za-z0-9-])([A-Za-z]{1,3}[0-9]{4,8})(?![A-Za-z0-9-])")
 
     private static func extractCodes(from text: String) -> [String] {
         codeOccurrences(in: text).map(\.code)

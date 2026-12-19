@@ -12,9 +12,24 @@ struct CustomRulesView: View {
     @State private var newBlock = ""
     @State private var importText = ""
     @State private var message = ""
+    @State private var testText = ""
+    @State private var testResult: [String] = []
 
     var body: some View {
         Form {
+            Section {
+                TextField("粘贴一条取件短信试试", text: $testText, axis: .vertical)
+                    .lineLimit(3...6)
+                Button("测试识别") { runTest() }
+                    .disabled(testText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                ForEach(testResult, id: \.self) { line in
+                    Text(line).font(.callout)
+                }
+            } header: {
+                Text("识别测试")
+            } footer: {
+                Text("粘贴短信看识别结果，以及命中了哪条规则、被哪条屏蔽词拦截。只在本机解析，不入库。")
+            }
             Section {
                 ForEach(rules) { rule in
                     VStack(alignment: .leading, spacing: 2) {
@@ -108,5 +123,35 @@ struct CustomRulesView: View {
             }
         }
         .navigationTitle("自定义识别规则")
+    }
+
+    /// 可解释的识别测试：结果 + 命中/拦截原因，不入库。
+    private func runTest() {
+        let text = testText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsed = PickupCodeParser.parseAll(text)
+        var lines: [String] = []
+        if parsed.isEmpty {
+            lines.append("未识别到取件码")
+            if PickupCodeParser.containsCredential(text) {
+                lines.append("原因：含验证码类关键词，按防误报规则拦截")
+            }
+            let transit = ["正在派件", "派送中", "即将送达", "已发货", "已揽收", "运输中"]
+            if transit.contains(where: { text.contains($0) }) {
+                lines.append("原因：像在途/派件提醒，没有取件标签")
+            }
+            if lines.count == 1 {
+                lines.append("原因：没找到取件码标签或货架号格式，可试试 AI 增强解析")
+            }
+        } else {
+            for item in parsed {
+                var line = "取件码 \(item.code)"
+                if !item.station.isEmpty { line += " · 驿站 \(item.station)" }
+                if !item.carrier.isEmpty { line += " · \(item.carrier)" }
+                line += " · 平台 \(item.platform.rawValue)"
+                lines.append(line)
+            }
+        }
+        lines += CustomRules().explain(text)
+        testResult = lines
     }
 }

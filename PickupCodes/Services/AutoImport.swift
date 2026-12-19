@@ -153,6 +153,24 @@ enum AutoImport {
                        keepDuplicates: Bool = false,
                        onSaved: ((Int) -> Void)? = nil,
                        onFailed: (() -> Void)? = nil) -> Int {
+        // 滞留/超时提醒与已有待取件同码同站：不建重复卡片，
+        // 给原卡片打「即将超时」标记并采用更早的免费截止。
+        let overdueWords = ["滞留", "即将超时", "超时收费", "免费保管即将", "尽快取件", "逾期"]
+        for parsed in parsedList where overdueWords.contains(where: { parsed.rawText.contains($0) }) {
+            let key = duplicateKey(code: parsed.code, station: parsed.station)
+            guard let existing = store.codes.first(where: {
+                !$0.isPickedUp && duplicateKey(code: $0.code, station: $0.station) == key
+            }) else { continue }
+            store.update(id: existing.id) { item in
+                if !item.note.contains("即将超时") {
+                    item.note = item.note.isEmpty ? "即将超时" : item.note + " · 即将超时"
+                }
+                if let deadline = parsed.freeUntil,
+                   item.freeUntil == nil || deadline < item.freeUntil! {
+                    item.freeUntil = deadline
+                }
+            }
+        }
         var newItems: [PickupCode] = []
         let candidates = keepDuplicates ? parsedList : newCandidates(parsedList, existing: store.codes)
         for parsed in candidates {

@@ -26,8 +26,37 @@ struct CustomRules {
         set { UserDefaults.standard.set(newValue, forKey: blocklistKey) }
     }
 
-    private let mappings = CustomRules.rules.filter { !$0.keyword.isEmpty }
-    private let blocked = CustomRules.blocklist.filter { !$0.isEmpty }
+    private let mappings: [Rule]
+    private let blocked: [String]
+
+    init() {
+        mappings = CustomRules.rules.filter { !$0.keyword.isEmpty }
+        blocked = CustomRules.blocklist.filter { !$0.isEmpty }
+    }
+
+    private init(mappings: [Rule], blocked: [String]) {
+        self.mappings = mappings
+        self.blocked = blocked
+    }
+
+    /// 不带任何自定义规则的空规则集（识别测试对照用）。
+    static var none: CustomRules { CustomRules(mappings: [], blocked: []) }
+
+    /// 识别测试的可解释说明：命中了哪些屏蔽词/关键词规则。
+    func explain(_ text: String) -> [String] {
+        var lines: [String] = []
+        for word in blocked where text.contains(word) {
+            lines.append("被屏蔽词「\(word)」拦截")
+        }
+        for rule in mappings where text.contains(rule.keyword) {
+            var target = rule.station.isEmpty ? "" : "驿站 \(rule.station)"
+            if !rule.platform.isEmpty {
+                target += (target.isEmpty ? "" : " · ") + "平台 \(rule.platform)"
+            }
+            lines.append("命中规则「\(rule.keyword)」→ \(target)")
+        }
+        return lines
+    }
 
     func blocks(_ text: String) -> Bool {
         blocked.contains { text.contains($0) }

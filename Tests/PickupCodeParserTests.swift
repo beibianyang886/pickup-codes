@@ -122,6 +122,15 @@ enum PickupCodeParserTests {
         check("OCR货架码拆行", PickupCodeParser.parse("快递已到，取件码6-1-\n1024")?.code == "6-1-1024")
         check("显式标签三位码", PickupCodeParser.parse("您的包裹已到，取件码123")?.code == "123")
         check("动态码不误报", PickupCodeParser.parse("【银行】您的动态码为123456，请勿透露") == nil)
+        // 学习安卓版经验：柜号前缀/复合区域码/在途拦截/尾号拦截
+        check("数字柜号前缀", PickupCodeParser.parse("【丰巢】取件码6号柜123456")?.code == "123456")
+        check("中文柜号前缀", PickupCodeParser.parse("【丰巢】取件码四号柜 123456")?.code == "123456")
+        check("复合区域码大件区", PickupCodeParser.parse("您的包裹已到驿站，取件码大件区-12")?.code == "大件区-12")
+        check("复合区域码冷链", PickupCodeParser.parse("包裹已到自提点，提货码冷链-05")?.code == "冷链-05")
+        check("复合区域码灯条", PickupCodeParser.parse("包裹已到驿站，自提码灯条A-15")?.code == "灯条A-15")
+        check("在途提醒不误报", PickupCodeParser.parse("【中通】您的包裹正在派件，运单尾号1234，派件员电话13800000000") == nil)
+        check("已发货不误报", PickupCodeParser.parse("您的订单已发货，货架号8-2-3456为仓库内部编号") == nil)
+        check("尾号不作取件码", PickupCodeParser.parse("包裹已到驿站，请凭手机尾号8866取件，取件码123456")?.code == "123456")
         print("\(checks - failures)/\(checks) 项检查通过")
         if failures > 0 { exit(1) }
     }

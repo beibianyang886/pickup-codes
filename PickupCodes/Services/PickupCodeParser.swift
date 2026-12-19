@@ -119,6 +119,11 @@ enum PickupCodeParser {
             joined = joined.replacingOccurrences(
                 of: label + digits + #"(?![\d\-:：])"#, with: replacement, options: .regularExpression)
         }
+        // 「取件码6号柜123456」「取件码四号柜 123456」：N号柜是位置前缀
+        // 不是码本体，把柜号挪到码后括注，码才能被标签正则认出。
+        joined = joined.replacingOccurrences(
+            of: #"(取件码|提货码|开柜码|自提码|取货码|柜码|取件密码|开柜密码)\s*([0-9]{1,2}|[一二三四五六七八九十]{1,3})号(柜|格|机)\s*[：:]?\s*([A-Za-z0-9][A-Za-z0-9\-]{2,15})"#,
+            with: "$1$4（$2号$3）", options: .regularExpression)
         return joined
     }
 
@@ -208,6 +213,15 @@ enum PickupCodeParser {
 
     /// 单段文本解析：段内所有码共用本段的驿站/快递/平台/备注。
     private static func parseSegment(_ segment: String, knownCodes: [String]? = nil) -> [ParsedPickup] {
+        // 在途/派件提醒没有取件标签与到站表述时直接跳过，
+        // 避免把运单号、派件员尾号误报成取件码。
+        let transit = ["正在派件", "派送中", "即将送达", "已发货", "已揽收", "运输中", "正在配送"]
+        let arrived = ["已到", "已放入", "已存入", "已暂存", "已入库",
+                       "请取件", "请凭", "取件码", "开柜码", "提货码", "自提码", "取货码"]
+        if transit.contains(where: { segment.contains($0) }),
+           !arrived.contains(where: { segment.contains($0) }) {
+            return []
+        }
         let codes = knownCodes ?? extractCodes(from: segment)
         guard !codes.isEmpty else { return [] }
         let cleaned = segment.folding(options: .widthInsensitive, locale: nil)
@@ -439,6 +453,11 @@ enum PickupCodeParser {
         var seen = Set<String>()
         let sensitive = containsCredential(text)
         func add(_ raw: String, range: Range<String.Index>) {
+            // 尾号/分机/转接号不是取件码：码前紧挨这些词直接丢弃。
+            let before = text[..<range.lowerBound].suffix(8)
+            if ["尾号", "分机", "转接", "客服"].contains(where: { before.contains($0) }) {
+                return
+            }
             let code = raw.replacingOccurrences(of: "[−‐‑–—]", with: "-", options: .regularExpression)
                 .trimmingCharacters(
                 in: CharacterSet(charactersIn: "-－ "))
@@ -516,7 +535,9 @@ enum PickupCodeParser {
         // 凭5-2-7788取件 / 凭取件码123456取件
         "凭(?:取件码|取件密码|密码|码)?\\s*\(openQuote)\\s*([\(alphanumerics)][-－−‐‑–—\(alphanumerics)]{3,15})\(closeQuote)\\s*(?:取件|提货|开柜|到|至|前往)",
         // 凭码/输入/扫码 123456 取件
-        "(?:凭码|输入|扫码)\\s*([\(digits)][-－−‐‑–—\(digits)]{3,11})\\s*(?:取件|开柜|提货)"
+        "(?:凭码|输入|扫码)\\s*([\(digits)][-－−‐‑–—\(digits)]{3,11})\\s*(?:取件|开柜|提货)",
+        // 复合区域码：取件码大件区-12 / 提货码冷链-05 / 自提码灯条A-15
+        "(?:取件码|提货码|自提码|取货码|货架码|货位号)(?:为|是)?[：:\\s]*((?:大件区|冷链区|冷藏区|冷冻区|常温区|生鲜区|冷链|生鲜|灯条)[-－]?[\(letters)]?[\(digits)]{1,4})"
     ].map { try! NSRegularExpression(pattern: $0) }
 
     /// 裸格式：必须有取件上下文
@@ -524,7 +545,9 @@ enum PickupCodeParser {
         // 数字或字母货架号 8-2-3456 / A-1-2345
         "(?<![-－−‐‑–—\(alphanumerics)])((?:[\(digits)]{1,3}|[\(letters)])[-－−‐‑–—][\(digits)]{1,3}[-－−‐‑–—][\(digits)]{3,6})(?![-－−‐‑–—\(digits)])",
         // 「123456」引号包裹
-        "[「『\"＂]([\(digits)][-－−‐‑–—\(digits)]{3,11})[」』\"＂]"
+        "[「『\"＂]([\(digits)][-－−‐‑–—\(digits)]{3,11})[」』\"＂]",
+        // 裸复合区域码 大件区-12 / 冷链-05（需取件上下文，见调用处）
+        "((?:大件区|冷链|生鲜|灯条)[-－][\(alphanumerics)]{1,5})"
     ].map { try! NSRegularExpression(pattern: $0) }
 
     private static func extractCodes(from text: String) -> [String] {

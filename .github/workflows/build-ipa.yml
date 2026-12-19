@@ -17,6 +17,9 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version && xcrun --sdk iphoneos --show-sdk-version
 
+      - name: Run regression tests
+        run: sh Tests/run.sh
+
       - name: Build (no code signing)
         run: |
           xcodebuild \

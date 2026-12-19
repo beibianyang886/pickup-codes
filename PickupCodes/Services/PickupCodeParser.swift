@@ -49,7 +49,7 @@ enum PickupCodeParser {
     /// 驿站/网点关键词（长词在前，截取网点名用）
     private static let stationKeywords = [
         "菜鸟驿站", "妈妈驿站", "多多驿站", "兔喜生活", "兔喜驿站", "小兵驿站",
-        "快宝驿站", "熊猫快收", "邻里驿站", "驿收发", "溪鸟驿站", "京东驿站",
+        "快宝驿站", "熊猫快收", "邻里驿站", "驿收发", "溪鸟驿站", "京东驿站", "京东派",
         "快递超市", "丰巢快递柜", "丰巢柜", "蓝店", "代收点", "自提点",
         "服务站", "快递柜", "自提柜", "智能柜", "包裹柜", "小卖部", "便利店",
         "超市", "驿站"
@@ -516,8 +516,11 @@ enum PickupCodeParser {
                 }
             }
         }
-        if !sensitive, contextKeywords.contains(where: { text.contains($0) }) {
-            for pattern in bareCodePatterns {
+        if contextKeywords.contains(where: { text.contains($0) }) {
+            // 含凭据时纯数字裸码仍抑制（防验证码误报），但字母+数字码
+            // （如京东 JD552108）与凭据形态不同，照常识别。
+            let patterns = sensitive ? [bareAlphaPattern] : bareCodePatterns + [bareAlphaPattern]
+            for pattern in patterns {
                 for match in allMatchRanges(pattern: pattern, in: text) {
                     add(match.text, range: match.range)
                 }
@@ -554,7 +557,7 @@ enum PickupCodeParser {
         // 取件码8-2-3456 / 取件码为123456 / 提货码：88231 / 开柜码654321 / 自提码A12345
         "(?:取件码|提货码|出库码|自提码|开柜码|取货码|柜码|取件号|提货号|取件密码|提货密码|开柜密码|取货密码|取货编号|取件编号|提货编号)】?(?:分别)?(?:为|是)?[：:\\s]*\(openQuote)\\s*([\(alphanumerics)][-－−‐‑–—\(alphanumerics)]{2,15})(?![-－−‐‑–—\(alphanumerics)])",
         // 凭5-2-7788取件 / 凭取件码123456取件
-        "凭(?:取件码|取件密码|密码|码)?\\s*\(openQuote)\\s*([\(alphanumerics)][-－−‐‑–—\(alphanumerics)]{3,15})\(closeQuote)\\s*(?:取件|提货|开柜|到|至|前往)",
+        "凭(?:取件码|取件密码|密码|码)?\\s*\(openQuote)\\s*([\(alphanumerics)][-－−‐‑–—\(alphanumerics)]{3,15})\(closeQuote)\\s*(?:取件|提货|开柜|来拿|领取|取走|到|至|前往)",
         // 凭码/输入/扫码 123456 取件
         "(?:凭码|输入|扫码)\\s*([\(digits)][-－−‐‑–—\(digits)]{3,11})\\s*(?:取件|开柜|提货)",
         // 复合区域码：取件码大件区-12 / 提货码冷链-05 / 自提码灯条A-15
@@ -570,6 +573,10 @@ enum PickupCodeParser {
         // 裸复合区域码 大件区-12 / 冷链-05（需取件上下文，见调用处）
         "((?:大件区|冷链|生鲜|灯条)[-－][\(alphanumerics)]{1,5})"
     ].map { try! NSRegularExpression(pattern: $0) }
+
+    /// 裸字母+数字码：京东 JD552108 式（需取件上下文，见调用处）
+    private static let bareAlphaPattern = try! NSRegularExpression(
+        pattern: "(?<![-－−‐‑–—\\(alphanumerics)])([\\(letters)]{1,3}[\\(digits)]{4,8})(?![-－−‐‑–—\\(alphanumerics)])")
 
     private static func extractCodes(from text: String) -> [String] {
         codeOccurrences(in: text).map(\.code)

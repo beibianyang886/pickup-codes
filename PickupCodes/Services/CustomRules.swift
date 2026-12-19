@@ -27,7 +27,7 @@ UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: rulesKey)
 }
 
 static var blocklist: [String] {
-get { UserDefaults.standard.stringArray(forKey: blocklistKey)?? []}
+get { UserDefaults.standard.stringArray(forKey: blocklistKey) ?? [] }
 set { UserDefaults.standard.set(newValue, forKey: blocklistKey)}
 }
 

@@ -64,11 +64,14 @@ struct AISettingsView: View {
                                 .foregroundStyle(log.success ? .green : .secondary)
                         }
                     }
+                    Button("清空触发记录", role: .destructive) {
+                        AIParser.clearTriggerLogs()
+                    }
                 }
             } header: {
                 Text("最近触发记录")
             } footer: {
-                Text("规则解析不出的取件短信走 AI 兜底时记录，只记时间、入口和结果，不保存短信内容。")
+                Text("规则解析不出的取件短信走 AI 兜底时记录，只记时间、入口和结果，不保存短信内容；记录保留 7 天自动清理，也可手动清空。")
             }
         }
         .navigationTitle("AI 增强解析")

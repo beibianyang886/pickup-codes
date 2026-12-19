@@ -79,10 +79,20 @@ enum AIParser {
 
     private static let triggerLogKey = "ai.triggerLog"
 
+    /// 触发记录只保留最近 7 天、最多 20 条，读取时自动清理过期记录。
     static var triggerLogs: [TriggerLog] {
         guard let data = UserDefaults.standard.data(forKey: triggerLogKey),
               let logs = try? JSONDecoder().decode([TriggerLog].self, from: data) else { return [] }
-        return logs
+        let cutoff = Date().addingTimeInterval(-7 * 86400)
+        let kept = Array(logs.filter { $0.date >= cutoff }.prefix(20))
+        if kept.count != logs.count, let encoded = try? JSONEncoder().encode(kept) {
+            UserDefaults.standard.set(encoded, forKey: triggerLogKey)
+        }
+        return kept
+    }
+
+    static func clearTriggerLogs() {
+        UserDefaults.standard.removeObject(forKey: triggerLogKey)
     }
 
     private static func recordTrigger(channel: String, source: String, success: Bool, count: Int) {

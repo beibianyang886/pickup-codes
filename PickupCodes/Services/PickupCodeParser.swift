@@ -223,7 +223,27 @@ enum PickupCodeParser {
            !arrived.contains(where: { segment.contains($0) }) {
             return []
         }
-        let codes = knownCodes ?? extractCodes(from: segment)
+        var codes = knownCodes ?? extractCodes(from: segment)
+        // 同短信多码时，在途分句里的码不导入（如「另有包裹JD663209在途」），
+        // 已到站分句的码保留。
+        if codes.count > 1 {
+            codes = codes.filter { code in
+                guard let range = segment.range(of: code,
+                                                options: [.caseInsensitive, .widthInsensitive])
+                else { return true }
+                let clauseStart = segment[..<range.lowerBound]
+                    .lastIndex(where: { "，。；;".contains($0) })
+                    .map { segment.index(after: $0) } ?? segment.startIndex
+                let clauseEnd = segment[range.upperBound...]
+                    .firstIndex(where: { "，。；;".contains($0) }) ?? segment.endIndex
+                let clause = segment[clauseStart..<clauseEnd]
+                let inTransit = ["在途", "派件", "派送", "运输中", "已发货", "已揽收"]
+                    .contains { clause.contains($0) }
+                let arrivedHere = ["已到", "取件码", "提货码", "开柜码", "请取件"]
+                    .contains { clause.contains($0) }
+                return !(inTransit && !arrivedHere)
+            }
+        }
         guard !codes.isEmpty else { return [] }
         let cleaned = segment.folding(options: .widthInsensitive, locale: nil)
             .replacingOccurrences(of: "\n", with: " ")

@@ -58,8 +58,15 @@ struct CustomRules {
         return lines
     }
 
+    /// 凭据词不整条拦截：解析器已单独抑制验证码数字，整条拦截会
+    /// 把同短信里的真取件码一起误杀（如京东短信附带验证码）。
+    private static let credentialWords = ["验证码", "动态密码", "动态口令",
+                                          "安全码", "校验码", "一次性密码", "登录码"]
+
     func blocks(_ text: String) -> Bool {
-        blocked.contains { text.contains($0) }
+        blocked.contains {
+            !Self.credentialWords.contains($0) && text.contains($0)
+        }
     }
 
     func apply(_ pickup: ParsedPickup) -> ParsedPickup? {

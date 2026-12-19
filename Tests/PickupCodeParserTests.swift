@@ -141,6 +141,9 @@ enum PickupCodeParserTests {
         check("整块四条码", blockParsed.map(\.code) == ["6-1-1024", "B-2-3456", "567890", "246810"])
         check("整块抬头驿站不丢", blockParsed.map(\.station) == ["菜鸟驿站", "多多驿站", "丰巢", "京东快递柜"])
         check("整块平台不丢", blockParsed.map(\.platform) == [.taobao, .pinduoduo, .sms, .jd])
+        let jdMixed = PickupCodeParser.parseAll("包裹JD552108已到京东派，另有包裹JD663209在途。验证码 731204 请勿泄露")
+        check("京东已到保留在途剔除", jdMixed.map(\.code) == ["JD552108"])
+        check("小卖部口语驿站", PickupCodeParser.parse("老板你的快递到了，放2号楼楼下小卖部了，凭 7-3-2210 来拿")?.station == "2号楼楼下小卖部")
         print("\(checks - failures)/\(checks) 项检查通过")
         if failures > 0 { exit(1) }
     }

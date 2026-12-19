@@ -228,6 +228,110 @@ struct ChristmasStars: View {
     }
 }
 
+/// 圣诞主题 Tab 栏积雪：栏顶一层起伏雪堆，右侧坐一个
+/// 戴圣诞帽、围红围巾的小雪人。纯装饰不拦截触摸，
+/// 定位由 ContentView 的 overlay 负责（雪堆底边压住栏顶）。
+struct ChristmasTabSnow: View {
+    var body: some View {
+        Canvas { context, size in
+            let base = size.height
+            let snow = Color(red: 0.96, green: 0.97, blue: 1.0)
+            let shade = Color(red: 0.78, green: 0.84, blue: 0.96)
+
+            // 雪堆：大小不一的椭圆沿栏顶叠出起伏，底部填平
+            let mounds: [(x: Double, rx: Double, ry: Double)] = [
+                (0.04, 46, 13), (0.16, 58, 17), (0.30, 50, 12),
+                (0.43, 62, 16), (0.57, 52, 12), (0.69, 58, 15),
+                (0.81, 50, 12), (0.93, 54, 14), (1.02, 44, 11)
+            ]
+            for mound in mounds {
+                let cx = mound.x * size.width
+                context.fill(
+                    Path(ellipseIn: CGRect(x: cx - mound.rx, y: base - mound.ry,
+                                           width: mound.rx * 2, height: mound.ry * 2)),
+                    with: .color(snow))
+            }
+            context.fill(
+                Path(CGRect(x: 0, y: base - 6, width: size.width, height: 6)),
+                with: .color(snow))
+            // 雪堆下缘一抹淡蓝影，和深色栏体分开
+            context.fill(
+                Path(CGRect(x: 0, y: base - 2.5, width: size.width, height: 2.5)),
+                with: .color(shade.opacity(0.55)))
+
+            // 小雪人：坐在右侧雪堆上
+            let cx = size.width - 56
+            let bodyY = base - 15
+            let headY = base - 41
+            // 树枝手臂
+            var arms = Path()
+            arms.move(to: CGPoint(x: cx - 13, y: bodyY - 4))
+            arms.addLine(to: CGPoint(x: cx - 27, y: bodyY - 14))
+            arms.move(to: CGPoint(x: cx - 21, y: bodyY - 10))
+            arms.addLine(to: CGPoint(x: cx - 24, y: bodyY - 17))
+            arms.move(to: CGPoint(x: cx + 13, y: bodyY - 4))
+            arms.addLine(to: CGPoint(x: cx + 26, y: bodyY - 16))
+            arms.move(to: CGPoint(x: cx + 20, y: bodyY - 11))
+            arms.addLine(to: CGPoint(x: cx + 27, y: bodyY - 12))
+            context.stroke(arms, with: .color(Color(red: 0.45, green: 0.30, blue: 0.18)),
+                           style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+            // 身体与头
+            context.fill(Path(ellipseIn: CGRect(x: cx - 17, y: bodyY - 17, width: 34, height: 34)),
+                         with: .color(snow))
+            context.fill(Path(ellipseIn: CGRect(x: cx - 12, y: headY - 12, width: 24, height: 24)),
+                         with: .color(snow))
+            // 圣诞帽：红色帽身向右垂，白色帽檐与绒球
+            var hat = Path()
+            hat.move(to: CGPoint(x: cx - 12, y: headY - 8))
+            hat.addQuadCurve(to: CGPoint(x: cx + 17, y: headY - 16),
+                             control: CGPoint(x: cx + 2, y: headY - 30))
+            hat.addQuadCurve(to: CGPoint(x: cx + 11, y: headY - 6),
+                             control: CGPoint(x: cx + 15, y: headY - 10))
+            hat.closeSubpath()
+            context.fill(hat, with: .color(Color(red: 0.78, green: 0.16, blue: 0.18)))
+            context.fill(Path(ellipseIn: CGRect(x: cx + 12, y: headY - 21, width: 10, height: 10)),
+                         with: .color(snow))
+            context.fill(Path(roundedRect: CGRect(x: cx - 13, y: headY - 12, width: 26, height: 7),
+                                      cornerRadius: 3.5),
+                         with: .color(snow))
+            // 眼睛、胡萝卜鼻、腮红
+            let ink = Color(red: 0.12, green: 0.13, blue: 0.20)
+            for dx in [-4.5, 4.5] {
+                context.fill(Path(ellipseIn: CGRect(x: cx + dx - 1.4, y: headY - 3.4,
+                                                    width: 2.8, height: 2.8)),
+                             with: .color(ink))
+            }
+            var nose = Path()
+            nose.move(to: CGPoint(x: cx - 1, y: headY + 0.5))
+            nose.addLine(to: CGPoint(x: cx + 9, y: headY + 2.5))
+            nose.addLine(to: CGPoint(x: cx - 1, y: headY + 4))
+            nose.closeSubpath()
+            context.fill(nose, with: .color(Color(red: 0.92, green: 0.48, blue: 0.14)))
+            for dx in [-8.0, 8.0] {
+                context.fill(Path(ellipseIn: CGRect(x: cx + dx - 2.6, y: headY + 2,
+                                                    width: 5.2, height: 3.6)),
+                             with: .color(Color(red: 0.94, green: 0.55, blue: 0.55).opacity(0.65)))
+            }
+            // 红围巾：颈圈加垂下的尾巴
+            let scarf = Color(red: 0.78, green: 0.16, blue: 0.18)
+            context.fill(Path(roundedRect: CGRect(x: cx - 11, y: headY + 9, width: 22, height: 6),
+                                      cornerRadius: 3),
+                         with: .color(scarf))
+            context.fill(Path(roundedRect: CGRect(x: cx + 4, y: headY + 13, width: 6.5, height: 13),
+                                      cornerRadius: 3),
+                         with: .color(scarf))
+            // 纽扣
+            for dy in [2.0, 9.0] {
+                context.fill(Path(ellipseIn: CGRect(x: cx - 1.6, y: bodyY + dy - 1.6,
+                                                    width: 3.2, height: 3.2)),
+                             with: .color(ink))
+            }
+        }
+        .frame(height: 76)
+        .allowsHitTesting(false)
+    }
+}
+
 /// 圆形玻璃按钮：右上角单个「…」菜单按钮。
 /// 玻璃直接加在容器 View 上——把 glassEffect 放在 Menu 的
 /// ButtonStyle 里时，工具栏里的 Menu 不走 ButtonStyle 渲染

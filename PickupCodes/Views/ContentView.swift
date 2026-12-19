@@ -66,6 +66,15 @@ struct ContentView: View {
                 .tag(3)
         }
         .tint(AppPalette.accent)
+        // 圣诞主题：Tab 栏顶积雪+小雪人。overlay 底边在安全区
+        // 下沿，栏顶距安全区下沿约 49pt（悬浮玻璃栏与常规栏
+        // 一致），上抬 45pt 让雪堆底边压住栏顶 4pt。
+        .overlay(alignment: .bottom) {
+            if theme.isChristmas {
+                ChristmasTabSnow()
+                    .padding(.bottom, 45)
+            }
+        }
         .alert("本机存储提醒", isPresented: Binding(
             get: { store.storageWarning != nil },
             set: { if !$0 { store.storageWarning = nil } }

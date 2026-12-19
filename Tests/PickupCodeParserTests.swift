@@ -131,6 +131,16 @@ enum PickupCodeParserTests {
         check("在途提醒不误报", PickupCodeParser.parse("【中通】您的包裹正在派件，运单尾号1234，派件员电话13800000000") == nil)
         check("已发货不误报", PickupCodeParser.parse("您的订单已发货，货架号8-2-3456为仓库内部编号") == nil)
         check("尾号不作取件码", PickupCodeParser.parse("包裹已到驿站，请凭手机尾号8866取件，取件码123456")?.code == "123456")
+        let block = """
+        【菜鸟驿站】您的中通包裹已到，取件码6-1-1024。
+        【多多驿站】您的极兔包裹已到达多多驿站，提货码B-2-3456。
+        【丰巢】开柜码567890，24小时内免费。
+        【京东快递】您的京东包裹已存入京东快递柜，取件码246810。
+        """
+        let blockParsed = PickupCodeParser.parseAll(block)
+        check("整块四条码", blockParsed.map(\.code) == ["6-1-1024", "B-2-3456", "567890", "246810"])
+        check("整块抬头驿站不丢", blockParsed.map(\.station) == ["菜鸟驿站", "多多驿站", "丰巢", "京东快递柜"])
+        check("整块平台不丢", blockParsed.map(\.platform) == [.taobao, .pinduoduo, .sms, .jd])
         print("\(checks - failures)/\(checks) 项检查通过")
         if failures > 0 { exit(1) }
     }

@@ -1,4 +1,8 @@
+import Combine
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct ContentView: View {
     @EnvironmentObject private var store: PickupStore
@@ -27,6 +31,8 @@ struct ContentView: View {
     @State private var lastShownUpdateBuild: Int?
     /// 首次启动配置引导（未看过才弹，开屏结束后呈现）
     @State private var showingOnboarding = false
+    /// 键盘弹出时隐藏 Tab 栏积雪，避免雪带浮在键盘上方表单中间
+    @State private var keyboardVisible = false
 
     var body: some View {
         Group {
@@ -80,13 +86,23 @@ struct ContentView: View {
         // 压住栏顶；水平内缩对齐液态玻璃栏的左右边（实测
         // 约 21pt），常规全宽栏不内缩。
         .overlay(alignment: .bottom) {
-            if theme.isChristmas {
+            if theme.isChristmas && !keyboardVisible {
                 ChristmasTabSnow()
                     .padding(.horizontal, tabSnowInset)
                     // 雪带底端落在液态玻璃上边沿，不进到栏内
                     .padding(.bottom, 46)
             }
         }
+        #if canImport(UIKit)
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardVisible = true
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardVisible = false
+        }
+        #endif
         .alert("本机存储提醒", isPresented: Binding(
             get: { store.storageWarning != nil },
             set: { if !$0 { store.storageWarning = nil } }

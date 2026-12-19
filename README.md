@@ -1,3 +1,6 @@
+> [!NOTE]
+> **寻找 Android 版本？** 本项目仅面向 iOS 平台。如果你使用 Android，欢迎查看另一位开发者 [@MashiroJKB](https://github.com/MashiroJKB) 开源的 Android 取件码应用 **[取件码 · PickupCode](https://github.com/MashiroJKB/pickupcode)**（纯本地离线、零联网权限，支持短信自动识别与离线 OCR 截图识码，兼容 Android 10+）。
+
 # 取件通 PickupCodes
 
 **1.1 Beta 01**　[测试版构建、数据隔离及试用说明](BETA.md)

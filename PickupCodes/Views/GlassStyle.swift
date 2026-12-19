@@ -25,11 +25,7 @@ enum AppPalette {
     /// App 背景顶部同色：固定栏实底用，与背景无缝融合
     static var backgroundTop: Color {
         if ThemeStore.shared.isChristmas {
-            return Color(uiColor: UIColor { traits in
-                traits.userInterfaceStyle == .dark
-                    ? UIColor(red: 0.051, green: 0.086, blue: 0.173, alpha: 1)
-                    : UIColor(red: 0.937, green: 0.953, blue: 0.984, alpha: 1)
-            })
+            return Color(red: 0.051, green: 0.086, blue: 0.173)
         }
         return Color(uiColor: UIColor { traits in
             traits.userInterfaceStyle == .dark

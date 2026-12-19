@@ -29,11 +29,15 @@ struct ContentView: View {
     @State private var showingOnboarding = false
 
     var body: some View {
-        if store.needsRecovery {
-            RecoveryView()
-        } else {
-            mainTabs
+        Group {
+            if store.needsRecovery {
+                RecoveryView()
+            } else {
+                mainTabs
+            }
         }
+        // 圣诞夜空蓝金主题固定夜空深色，不跟随系统浅色模式。
+        .preferredColorScheme(theme.isChristmas ? .dark : nil)
     }
 
     private var mainTabs: some View {

@@ -263,10 +263,13 @@ struct ChristmasTabSnow: View {
                      cornerRadius: 0.75),
                 with: .color(shade.opacity(0.55)))
 
-            // 小雪人：坐在右侧雪堆上
-            let cx = size.width - 56
+            // 小雪人：坐在右侧雪堆上，整体缩到约六成大小
+            let cx = size.width - 48
             let bodyY = base - 15
             let headY = base - 41
+            context.translateBy(x: cx, y: base)
+            context.scaleBy(x: 0.62, y: 0.62)
+            context.translateBy(x: -cx, y: -base)
             // 树枝手臂
             var arms = Path()
             arms.move(to: CGPoint(x: cx - 13, y: bodyY - 4))

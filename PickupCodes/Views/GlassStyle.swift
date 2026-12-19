@@ -239,29 +239,32 @@ struct ChristmasTabSnow: View {
             let shade = Color(red: 0.78, green: 0.84, blue: 0.96)
 
             // 雪堆：大小不一的椭圆沿栏顶叠出起伏，底部填平
-            // 薄薄一层积雪（约旧版一半厚），两端压到几乎贴平，
-            // 顺着栏体圆角收尾，不超出栏体范围
-            let mounds: [(x: Double, rx: Double, ry: Double)] = [
-                (0.03, 30, 3.5), (0.14, 54, 7.5), (0.28, 50, 6),
-                (0.42, 62, 8), (0.56, 52, 6), (0.68, 58, 7.5),
-                (0.80, 50, 6), (0.91, 52, 6.5), (0.99, 28, 3.5)
-            ]
-            for mound in mounds {
-                let cx = mound.x * size.width
-                context.fill(
-                    Path(ellipseIn: CGRect(x: cx - mound.rx, y: base - mound.ry,
-                                           width: mound.rx * 2, height: mound.ry * 2)),
-                    with: .color(snow))
+            // 薄薄一层积雪：整条雪带是一条连续曲线，两端用
+            // 平滑包络自然收尖成弧，顺着栏顶圆角落下，
+            // 不再是直切的钝边；中段带轻微起伏。
+            func snowPath(yOffset: Double) -> Path {
+                func smoothstep(_ edge: Double, _ x: Double) -> Double {
+                    let t = min(max(x / edge, 0), 1)
+                    return t * t * (3 - 2 * t)
+                }
+                var path = Path()
+                path.move(to: CGPoint(x: 0, y: base + yOffset))
+                let step = 4.0
+                var x = 0.0
+                while x <= size.width {
+                    let envelope = smoothstep(42, x) * smoothstep(42, size.width - x)
+                    let wobble = 1 + 0.22 * sin(x / 47) + 0.13 * sin(x / 23 + 1.7)
+                    let height = 7.5 * envelope * wobble
+                    path.addLine(to: CGPoint(x: x, y: base - height + yOffset))
+                    x += step
+                }
+                path.addLine(to: CGPoint(x: size.width, y: base + yOffset))
+                path.closeSubpath()
+                return path
             }
-            context.fill(
-                Path(roundedRect: CGRect(x: 2, y: base - 3, width: size.width - 4, height: 3),
-                     cornerRadius: 1.5),
-                with: .color(snow))
-            // 雪堆下缘一抹淡蓝影，和深色栏体分开
-            context.fill(
-                Path(roundedRect: CGRect(x: 2, y: base - 1.5, width: size.width - 4, height: 1.5),
-                     cornerRadius: 0.75),
-                with: .color(shade.opacity(0.55)))
+            // 下缘一抹淡蓝影，和深色栏体分开
+            context.fill(snowPath(yOffset: 1.6), with: .color(shade.opacity(0.5)))
+            context.fill(snowPath(yOffset: 0), with: .color(snow))
 
             // 小雪人：坐在右侧雪堆上，整体缩到约六成大小
             let cx = size.width - 48

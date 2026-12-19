@@ -83,7 +83,8 @@ struct ContentView: View {
             if theme.isChristmas {
                 ChristmasTabSnow()
                     .padding(.horizontal, tabSnowInset)
-                    .padding(.bottom, 40)
+                    // 雪带底端落在液态玻璃上边沿，不进到栏内
+                    .padding(.bottom, 46)
             }
         }
         .alert("本机存储提醒", isPresented: Binding(

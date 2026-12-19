@@ -163,7 +163,7 @@ struct AppBackground: View {
 }
 
 /// 圣诞主题动态飘雪：TimelineView 驱动雪花下落+横向摇摆，
-/// 数量克制（70 片）保帧率；开启「减弱动态效果」时静止。
+/// 数量克制（90 片）保帧率；开启「减弱动态效果」时静止。
 struct ChristmasStars: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -180,9 +180,12 @@ struct ChristmasStars: View {
         var seed: UInt64 = 0x9E3779B97F4A7C15
         func next() -> Double {
             seed = seed &* 6364136223846793005 &+ 1442695040888963407
-            return Double(seed >> 33) / Double(UInt32.max)
+            // 取高 32 位除以 UInt32.max 得到 0~1；
+            // 旧版 >>33 只有 31 位，结果被压到 0~0.5，
+            // 雪花全挤在左半屏。
+            return Double(seed >> 32) / Double(UInt32.max)
         }
-        return (0..<70).map { index in
+        return (0..<90).map { index in
             Flake(xRatio: next(),
                   speed: 8 + next() * 16,
                   radius: 1.2 + next() * 2.6,

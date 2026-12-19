@@ -14,12 +14,14 @@ struct CustomRulesView: View {
     @State private var message = ""
     @State private var testText = ""
     @State private var testResult: [String] = []
+    @FocusState private var fieldFocused: Bool
 
     var body: some View {
         Form {
             Section {
                 TextField("粘贴一条取件短信试试", text: $testText, axis: .vertical)
                     .lineLimit(3...6)
+                    .focused($fieldFocused)
                 Button("测试识别") { runTest() }
                     .disabled(testText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 ForEach(testResult, id: \.self) { line in
@@ -44,7 +46,9 @@ struct CustomRulesView: View {
                     CustomRules.rules = rules
                 }
                 TextField("短信关键词（如 1号快递房）", text: $newKeyword)
+                    .focused($fieldFocused)
                 TextField("归到驿站（如 小区东门）", text: $newStation)
+                    .focused($fieldFocused)
                 Button("添加规则") {
                     let keyword = CustomRules.clean(newKeyword)
                     let station = CustomRules.clean(newStation)
@@ -69,6 +73,7 @@ struct CustomRulesView: View {
                         CustomRules.blocklist = blocklist
                     }
                 TextField("屏蔽词（误识别内容）", text: $newBlock)
+                        .focused($fieldFocused)
                 Button("添加屏蔽词") {
                     let word = CustomRules.clean(newBlock)
                     guard !word.isEmpty, !blocklist.contains(word) else { return }
@@ -104,6 +109,7 @@ struct CustomRulesView: View {
                     message = "口令已复制，发给家人粘贴导入即可"
                 }
                 TextField("粘贴规则口令导入", text: $importText)
+                        .focused($fieldFocused)
                 Button("导入口令") {
                     if let added = CustomRules.importCode(importText) {
                         rules = CustomRules.rules
@@ -123,6 +129,13 @@ struct CustomRulesView: View {
             }
         }
         .navigationTitle("自定义识别规则")
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("完成") { fieldFocused = false }
+            }
+        }
     }
 
     /// 可解释的识别测试：结果 + 命中/拦截原因，不入库。

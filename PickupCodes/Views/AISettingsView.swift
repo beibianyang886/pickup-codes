@@ -7,6 +7,7 @@ struct AISettingsView: View {
     @AppStorage(AIParser.cloudModelKey) private var model = "deepseek-chat"
     @State private var apiKey = ""
     @State private var keySaved = false
+    @FocusState private var fieldFocused: Bool
 
     var body: some View {
         Form {
@@ -26,13 +27,13 @@ struct AISettingsView: View {
             Section {
                 Toggle("云端 AI 兜底", isOn: $cloudEnabled)
                 if cloudEnabled {
-                    TextField("接口地址", text: $baseURL)
+                    TextField("接口地址", text: $baseURL).focused($fieldFocused)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
-                    TextField("模型", text: $model)
+                    TextField("模型", text: $model).focused($fieldFocused)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
-                    SecureField(keySaved ? "API Key（已保存，输入可更换）" : "API Key", text: $apiKey)
+                    SecureField(keySaved ? "API Key（已保存，输入可更换）" : "API Key", text: $apiKey).focused($fieldFocused)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                     Button("保存 API Key") {
@@ -75,6 +76,13 @@ struct AISettingsView: View {
             }
         }
         .navigationTitle("AI 增强解析")
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("完成") { fieldFocused = false }
+            }
+        }
         .onAppear { keySaved = !(AIParser.cloudAPIKey ?? "").isEmpty }
     }
 }

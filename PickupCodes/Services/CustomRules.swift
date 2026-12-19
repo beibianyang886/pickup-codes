@@ -43,6 +43,54 @@ struct CustomRules {
         return item
     }
 
+    // MARK: - 通用预置规则
+
+    /// 通用规则包：常见驿站品牌与平台归类、营销短信屏蔽词。
+    /// 顺序即优先级（后命中覆盖先命中）：驿站品牌在前，
+    /// 短信明写的平台名在后，避免「菜鸟驿站的拼多多包裹」归错平台。
+    static let presetRules: [Rule] = [
+        .init(keyword: "多多驿站", station: "", platform: "拼多多"),
+        .init(keyword: "菜鸟驿站", station: "", platform: "淘宝/菜鸟"),
+        .init(keyword: "京东派", station: "", platform: "京东"),
+        .init(keyword: "京东驿站", station: "", platform: "京东"),
+        .init(keyword: "丰巢", station: "丰巢柜"),
+        .init(keyword: "妈妈驿站", station: "妈妈驿站"),
+        .init(keyword: "兔喜生活", station: "兔喜生活"),
+        .init(keyword: "多多买菜", station: "", platform: "拼多多"),
+        .init(keyword: "拼多多", station: "", platform: "拼多多"),
+        .init(keyword: "天猫", station: "", platform: "淘宝/菜鸟"),
+        .init(keyword: "淘宝", station: "", platform: "淘宝/菜鸟"),
+        .init(keyword: "京东快递", station: "", platform: "京东"),
+        .init(keyword: "京东物流", station: "", platform: "京东"),
+        .init(keyword: "抖音电商", station: "", platform: "抖音"),
+        .init(keyword: "抖音", station: "", platform: "抖音"),
+    ]
+
+    static let presetBlocklist = ["退订", "优惠券", "抽奖", "贷款",
+                                  "信用卡", "积分兑换", "免费领取", "限时秒杀"]
+
+    /// 一键导入通用规则：与现有规则合并去重，返回新增条数。
+    @discardableResult
+    static func importPreset() -> (rules: Int, blocked: Int) {
+        var merged = rules
+        var known = Set(merged.map { [$0.keyword, $0.station, $0.platform] })
+        var addedRules = 0
+        for rule in presetRules
+        where known.insert([rule.keyword, rule.station, rule.platform]).inserted {
+            merged.append(rule)
+            addedRules += 1
+        }
+        var words = blocklist
+        var addedBlocked = 0
+        for word in presetBlocklist where !words.contains(word) {
+            words.append(word)
+            addedBlocked += 1
+        }
+        rules = merged
+        blocklist = words
+        return (addedRules, addedBlocked)
+    }
+
     // MARK: - 口令分享
 
     private struct Payload: Codable {

@@ -67,6 +67,21 @@ struct CustomRulesView: View {
             }
 
             Section {
+                Button("一键导入通用规则") {
+                    let added = CustomRules.importPreset()
+                    rules = CustomRules.rules
+                    blocklist = CustomRules.blocklist
+                    message = added.rules + added.blocked > 0
+                        ? "已导入通用规则：新增 \(added.rules) 条规则、\(added.blocked) 个屏蔽词"
+                        : "通用规则已全部导入，无需重复添加"
+                }
+            } header: {
+                Text("通用规则包")
+            } footer: {
+                Text("常见驿站品牌与平台自动归类（多多/菜鸟/京东派/丰巢等），并屏蔽营销短信词。与你的现有规则合并，不会覆盖。")
+            }
+
+            Section {
                 Button("复制规则口令") {
                     #if canImport(UIKit)
                     UIPasteboard.general.string = CustomRules.exportCode()

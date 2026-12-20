@@ -167,8 +167,9 @@ struct ContentView: View {
             await checkForUpdateOnLaunch()
         }
         .sheet(item: $pendingUpdate, onDismiss: {
+            // 「稍后更新」/划掉/已跳转下载都暂缓该版本 24 小时
             if let build = lastShownUpdateBuild {
-                UpdateChecker.markPrompted(build: build)
+                UpdateChecker.snooze(build: build)
             }
         }) { info in
             UpdatePromptView(info: info)
@@ -212,6 +213,8 @@ struct ContentView: View {
                 applyWidgetPickedQueue()
                 store.expireTrash()
                 if store.readyToSync { ReminderService.sync(codes: codes) }
+                // 回前台也自动检测更新（6 小时节流，不叠弹）
+                Task { await checkForUpdateOnLaunch() }
             }
         }
     }
@@ -229,11 +232,11 @@ struct ContentView: View {
         #if PICKUP_BETA
         return
         #else
-        guard Onboarding.hasSeen else { return }
+        guard Onboarding.hasSeen, pendingUpdate == nil, importReview == nil, !showingSplash else { return }
+        guard UpdateChecker.claimAutoCheck() else { return }
         guard case .updateAvailable(let info) = await UpdateChecker.check() else { return }
-        // 同一版本只弹一次；关于页手动检查不受此限
-        guard info.build > UpdateChecker.lastPromptedBuild else { return }
-        // 真正呈现并关闭后才标记已提示，呈现被吞时下次冷启动还会弹。
+        // 「稍后更新」暂缓 24 小时；更新的版本立即弹。关于页手动检查不受此限
+        guard UpdateChecker.shouldPrompt(build: info.build) else { return }
         pendingUpdate = info
         #endif
     }

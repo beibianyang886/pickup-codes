@@ -80,6 +80,21 @@ struct ServiceTests {
             default: preconditionFailure("错误响应 \(status)")
             }
         }
+        let quarkPayload = Data(###"{"tag_name":"build-180","body":"更新内容\n夸克下载：https://pan.quark.cn/s/abc123XYZ"}"###.utf8)
+        if case .updateAvailable(let info) = UpdateChecker.result(data: quarkPayload, status: 200, installed: 179) {
+            check(info.quarkURL?.absoluteString == "https://pan.quark.cn/s/abc123XYZ"
+                  && !info.notes.contains("pan.quark.cn"), "夸克链接提取且不进更新说明")
+        } else { preconditionFailure("夸克新版") }
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        check(!UpdateChecker.shouldPrompt(build: 180, snoozedBuild: 180,
+                                          snoozedAt: now.timeIntervalSince1970 - 3600, now: now),
+              "稍后更新 24 小时内不弹")
+        check(UpdateChecker.shouldPrompt(build: 180, snoozedBuild: 180,
+                                         snoozedAt: now.timeIntervalSince1970 - 25 * 3600, now: now),
+              "稍后更新超过 24 小时再弹")
+        check(UpdateChecker.shouldPrompt(build: 181, snoozedBuild: 180,
+                                         snoozedAt: now.timeIntervalSince1970, now: now),
+              "更新版本立即弹")
         print("通过 \(checks) 项平台入口、资源与更新检查")
     }
 }

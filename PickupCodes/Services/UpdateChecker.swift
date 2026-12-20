@@ -18,6 +18,8 @@ struct UpdateInfo: Identifiable {
     let notes: String
     /// Release 页地址（下载入口）
     let releaseURL: URL
+    /// Release 正文里写的夸克网盘分享链接（没有则 nil，弹窗不显示该按钮）
+    let quarkURL: URL?
     /// 发布时间（原始 ISO8601 字符串），可能为空
     let publishedAt: String?
 
@@ -41,8 +43,12 @@ enum UpdateChecker {
     static let releasesURL = URL(string: "https://github.com/beibianyang886/pickup-codes/releases/latest")!
     private static let apiURL = URL(string: "https://api.github.com/repos/beibianyang886/pickup-codes/releases/latest")!
 
-    /// 同一版本只弹一次：记录已提示过的 build 号
-    private static let lastPromptedBuildKey = "updateChecker.lastPromptedBuild"
+    /// 「稍后更新」暂缓：记录暂缓的 build 号与时间，24 小时内不再弹；
+    /// 出现更新的 build 时立即再弹。
+    private static let snoozedBuildKey = "updateChecker.snoozedBuild"
+    private static let snoozedAtKey = "updateChecker.snoozedAt"
+    /// 自动检查节流：距上次自动检查不足 6 小时不重复请求
+    private static let lastAutoCheckKey = "updateChecker.lastAutoCheck"
 
     static var currentVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -54,12 +60,37 @@ enum UpdateChecker {
 
     static var currentBuild: Int { Int(currentBuildString) ?? 0 }
 
-    static var lastPromptedBuild: Int {
-        UserDefaults.standard.integer(forKey: lastPromptedBuildKey)
+    /// 点「稍后更新」或划掉弹窗：该版本 24 小时内不再自动弹
+    static func snooze(build: Int, now: Date = Date()) {
+        UserDefaults.standard.set(build, forKey: snoozedBuildKey)
+        UserDefaults.standard.set(now.timeIntervalSince1970, forKey: snoozedAtKey)
     }
 
-    static func markPrompted(build: Int) {
-        UserDefaults.standard.set(build, forKey: lastPromptedBuildKey)
+    static func shouldPrompt(build: Int, now: Date = Date()) -> Bool {
+        shouldPrompt(build: build,
+                     snoozedBuild: UserDefaults.standard.integer(forKey: snoozedBuildKey),
+                     snoozedAt: UserDefaults.standard.double(forKey: snoozedAtKey),
+                     now: now)
+    }
+
+    static func shouldPrompt(build: Int, snoozedBuild: Int, snoozedAt: TimeInterval, now: Date) -> Bool {
+        guard build == snoozedBuild, snoozedAt > 0 else { return true }
+        return now.timeIntervalSince1970 - snoozedAt >= 24 * 3600
+    }
+
+    /// 自动检查节流判断并记录本次时间
+    static func claimAutoCheck(now: Date = Date()) -> Bool {
+        let last = UserDefaults.standard.double(forKey: lastAutoCheckKey)
+        guard now.timeIntervalSince1970 - last >= 6 * 3600 else { return false }
+        UserDefaults.standard.set(now.timeIntervalSince1970, forKey: lastAutoCheckKey)
+        return true
+    }
+
+    /// 从 Release 正文提取夸克分享链接
+    static func quarkURL(in body: String) -> URL? {
+        guard let range = body.range(of: #"https://pan\.quark\.cn/s/[A-Za-z0-9]+"#,
+                                     options: .regularExpression) else { return nil }
+        return URL(string: String(body[range]))
     }
 
     /// 请求 GitHub API 最新 Release 并与当前 build 比较。
@@ -100,6 +131,7 @@ enum UpdateChecker {
                 title: title,
                 notes: cleanNotes(body),
                 releaseURL: htmlURL,
+                quarkURL: quarkURL(in: body),
                 publishedAt: json["published_at"] as? String
             ))
         } catch {
@@ -116,7 +148,9 @@ enum UpdateChecker {
             of: #"\[([^\]]+)\]\([^)]*\)"#,
             with: "$1",
             options: .regularExpression)
-        let lines = text.components(separatedBy: .newlines).map { line -> String in
+        let lines = text.components(separatedBy: .newlines)
+            .filter { !$0.contains("pan.quark.cn") }
+            .map { line -> String in
             var line = line.trimmingCharacters(in: .whitespaces)
             while line.hasPrefix("#") { line.removeFirst() }
             line = line.trimmingCharacters(in: .whitespaces)
@@ -176,12 +210,23 @@ struct UpdatePromptView: View {
                     openURL(info.releaseURL)
                     dismiss()
                 } label: {
-                    Label("去下载", systemImage: "arrow.down.circle")
+                    Label("GitHub 下载", systemImage: "arrow.down.circle")
                         .frame(maxWidth: .infinity)
                 }
                 .glassButton(prominent: true)
 
-                Button("稍后再说") { dismiss() }
+                if let quarkURL = info.quarkURL {
+                    Button {
+                        openURL(quarkURL)
+                        dismiss()
+                    } label: {
+                        Label("夸克网盘下载", systemImage: "cloud")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .glassButton()
+                }
+
+                Button("稍后更新") { dismiss() }
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
                     .buttonStyle(PressableScaleButtonStyle())

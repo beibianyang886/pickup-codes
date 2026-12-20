@@ -502,7 +502,7 @@ struct AboutView: View {
     // MARK: - 说明卡
 
     private var noteCard: some View {
-        Text("取件记录保存在本机。主动启用云端 AI 后，未能在本机识别的取件短信可能发送到你设置的接口。截图仅在本机识别。平台取件通过各平台 App 的公开 scheme 跳转，京东、抖音暂无取件码直达页，跳到订单 /「我的」页后手动查找。桌面小组件与灵动岛需 App Group（\(WidgetShared.appGroupID)）权限，签名时请保留 entitlements。")
+        Text("取件记录保存在本机。主动启用云端 AI 后，未能在本机识别的取件短信可能发送到你设置的接口。截图仅在本机识别。平台取件通过各平台 App 的公开 scheme 跳转，京东、抖音暂无取件码直达页，跳到订单 /「我的」页后手动查找。桌面小组件与灵动岛需 App Group（\(WidgetShared.appGroupID)）权限，签名时请保留 entitlements。装在 LiveContainer 容器里时，系统识别不到本 App 的快捷指令动作与小组件，这是容器限制；容器内可用复制短信打开软件自动识别或截图导入，想要锁屏自动导入请正常签名安装。")
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .lineSpacing(4)

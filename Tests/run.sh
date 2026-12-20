@@ -29,9 +29,11 @@ swiftc -swift-version 5 "$@" PickupCodes/Models/PickupPlatform.swift \
     PickupCodes/Models/PickupCode.swift Tests/PickupStoreTests.swift \
     -o "$test_dir/store-tests"
 "$test_dir/store-tests"
-swiftc -swift-version 5 "$@" PickupCodes/Models/PickupPlatform.swift \
+set -- "$@" PickupCodes/Models/PickupPlatform.swift \
     PickupCodes/Models/PickupRecords.swift PickupCodes/Models/BetaFeatures.swift PickupCodes/Services/BackupService.swift \
     PickupCodes/Models/PickupCode.swift PickupCodes/Services/CustomRules.swift PickupCodes/Services/PickupCodeParser.swift \
-    PickupCodes/Services/AIParser.swift PickupCodes/Services/AutoImport.swift Tests/UserJourneyTests.swift \
-    -o "$test_dir/journey-tests"
-"$test_dir/journey-tests"
+    PickupCodes/Services/AIParser.swift PickupCodes/Services/AutoImport.swift
+for suite in UserJourneyTests RecognitionFlowTests; do
+    swiftc -swift-version 5 "$@" "Tests/$suite.swift" -o "$test_dir/$suite"
+    "$test_dir/$suite"
+done

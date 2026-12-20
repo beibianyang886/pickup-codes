@@ -186,9 +186,9 @@ struct UserJourneyTests {
         快递到了，取件码是八八二三，在东门超市代收点
         """
         let blockItems = await AIParser.parseWithFallback(block, allowCloud: false)
-        check(blockItems.map(\.code) == ["8-2-3310", "664208", "K-3-2741"], "整块逐行解析不漏条")
+        check(blockItems.map(\.code) == ["8-2-3310", "664208", "A3921", "K-3-2741", "8823"], "整块逐行解析不漏条")
         check(blockItems.first?.station == "3号楼楼下驿站", "驿站名去动词前缀")
-        check(blockItems.last?.station == "西门驿站" && blockItems.last?.freeUntil != nil, "逐行驿站不串行且识别免费期")
+        check(blockItems.first(where: { $0.code == "K-3-2741" && $0.station == "西门驿站" })?.freeUntil != nil, "逐行驿站不串行且识别免费期")
         let headerLine = PickupCodeParser.parseAll("【多多驿站】您的包裹已到站，取件码 5-3-9021，请于今晚22点前凭码取件，免费保管至明天20:00")
         check(headerLine.first?.station == "多多驿站" && headerLine.first?.platform == .pinduoduo, "抬头驿站与平台")
         let lockerLine = PickupCodeParser.parseAll("包裹已入丰巢柜，柜号C12，开柜密码 731905，24小时内免费，超时收费")

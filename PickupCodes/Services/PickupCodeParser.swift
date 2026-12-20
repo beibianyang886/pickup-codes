@@ -19,7 +19,7 @@ struct ParsedPickup: Identifiable, Equatable {
 
     func differentParcel(carrier otherCarrier: String, note otherNote: String) -> Bool {
         (!carrier.isEmpty && !otherCarrier.isEmpty && carrier != otherCarrier) ||
-        (note.hasPrefix("尾号") && otherNote.hasPrefix("尾号") && note != otherNote)
+        (note.hasPrefix("尾号") && otherNote.hasPrefix("尾号") && note.prefix(6) != otherNote.prefix(6))
     }
 }
 
@@ -80,10 +80,10 @@ enum PickupCodeParser {
         return ""
     }
 
-    /// 解析短信中的全部取件码，按出现优先级去重。
-    /// 多条短信拼在一起（整块复制）时必须逐条分段解析：驿站/快递/平台
-    /// 各算各的，不能拿整段算出的一组信息套到所有码上（曾导致 6 条
-    /// 测试短信全被识别成同一平台、驿站名串行）。
+    private static let codeLabel = #"((?:取件|提货|开柜|自提|取货|出库)码[为是：:\s]*)"#
+    private static let spokenCode = try! NSRegularExpression(
+        pattern: codeLabel + #"([零〇一二三四五六七八九]{4,8})(?![零〇一二三四五六七八九十百千万\d])"#)
+
     /// 截图 OCR 按视觉行输出，中文词常被换行或空格拆开（如「取\n件码：246810」
     /// 「取 件 码」），标签正则要求连写会漏识别纯数字码。解析前去掉汉字之间的
     /// 空白；标点、数字、字母两侧的空白保留，不影响分段与原文形态。
@@ -102,7 +102,9 @@ enum PickupCodeParser {
             }
             if !pendingWhitespace.isEmpty {
                 let previous = result.last
-                if !(previous.map(isCJK) == true && isCJK(character)) {
+                let endsAddress = pendingWhitespace.contains(where: \.isNewline) &&
+                    previous.map { "店柜站点".contains($0) } == true
+                if endsAddress || !(previous.map(isCJK) == true && isCJK(character)) {
                     result += pendingWhitespace
                 }
                 pendingWhitespace = ""
@@ -114,11 +116,21 @@ enum PickupCodeParser {
         joined = joined.replacingOccurrences(
             of: #"(?<=[0-9０-９A-Za-zＡ-Ｚａ-ｚ])\s*([-－−‐‑–—])\s*(?=[0-9０-９])"#,
             with: "$1", options: .regularExpression)
-        let label = #"((?:取件|提货|开柜|自提|取货|出库)码[为是：:\s]*)"#
+        let label = codeLabel
         for (digits, replacement) in [(#"(\d{3})\s+(\d{3})"#, "$1$2$3"),
                                       (#"(\d{2})[ \t]+(\d{2})[ \t]+(\d{2})"#, "$1$2$3$4")] {
             joined = joined.replacingOccurrences(
                 of: label + digits + #"(?![\d\-:：])"#, with: replacement, options: .regularExpression)
+        }
+        // 只拼明确标签后的 OCR 分隔码，保留原本紧凑的码和多行列表。
+        joined = joined.replacingOccurrences(
+            of: label + #"([A-Za-zＡ-Ｚａ-ｚ])[ \t]+(\d)[ \t]+(\d)[ \t]+(\d)[ \t]+(\d)(?![ \t]*[\d:：-])"#,
+            with: "$1$2$3$4$5$6", options: .regularExpression)
+        // 仅接受标签后的逐位中文数字，不猜测“十、百”一类自然语言数量。
+        for match in spokenCode.matches(in: joined, range: NSRange(joined.startIndex..., in: joined)).reversed() {
+            guard let range = Range(match.range(at: 2), in: joined) else { continue }
+            let digits = joined[range].compactMap { $0.wholeNumberValue }.map(String.init).joined()
+            if digits.count == joined[range].count { joined.replaceSubrange(range, with: digits) }
         }
         // 「取件码6号柜123456」「取件码四号柜 123456」：N号柜是位置前缀
         // 不是码本体，把柜号挪到码后括注，码才能被标签正则认出。
@@ -128,18 +140,69 @@ enum PickupCodeParser {
         return joined
     }
 
+    /// 分段匹配规范化文本，再恢复可确定归属的单条原文。敏感原文始终留空。
     static func parseAll(_ rawText: String, rules: CustomRules = CustomRules()) -> [ParsedPickup] {
-        let items = parseSegments(normalizeOCRSpacing(rawText))
-        return applyRules(rules, to: items)
+        let items = inputSegments(rawText).flatMap { segment -> [ParsedPickup] in
+            let normalized = normalizeOCRSpacing(segment)
+            var results = applyRules(rules, to: parseSegments(normalized))
+            if normalized != segment && !containsCredential(normalized) {
+                for index in results.indices where results[index].rawText == normalized {
+                    results[index].rawText = segment
+                }
+            }
+            return results
+        }
+        return deduplicated(items)
+    }
+
+    /// 换行可能是截图折行、同条短信的站点或时限，也可能是下一条短信。
+    /// 仅拼接明确的续行，先确定边界再决定哪些段需要 AI。
+    static func inputSegments(_ text: String) -> [String] {
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        var groups: [String] = []
+        var current = ""
+        var previous = ""
+        for line in lines where !line.isEmpty {
+            if !current.isEmpty {
+                let hasHeader = line.hasPrefix("【") && !line.hasPrefix("【取件码】")
+                let isDetail = ["免费保管", "免费至", "收费开始", "请于", "请凭码", "请尽快", "超时收费", "逾期"]
+                    .contains(where: line.hasPrefix)
+                let followsLabel = previous.range(
+                    of: #"(?:取件|提货|开柜|自提|取货|出库|柜)(?:码|密码)?[为是:：\s]*$|[0-9０-９][-－−‐‑–—]$"#,
+                    options: .regularExpression) != nil
+                let codeRow = line.range(of: #"^(?:[0-9０-９]{3,8}|[A-Za-z0-9０-９][-－][0-9０-９-]+)(?:[，。,\s]|$)"#,
+                                         options: .regularExpression) != nil
+                let continuesMessage = previous.hasSuffix("取") && line.hasPrefix("件") ||
+                    ["已到", "已到达", "已存入", "已放入", "请到", "送至"].contains(where: previous.hasSuffix) ||
+                    previous.hasSuffix("【") || previous.range(of: #"^【[^】]+】$"#, options: .regularExpression) != nil ||
+                    (["取件码", "开柜码", "取件密码", "自提码", "取货码", "提货码", "请凭", "【取件码】"].contains(where: line.hasPrefix)
+                     && !containsCredential(current) && extractCodes(from: current).isEmpty)
+                if hasHeader || !(isDetail || followsLabel || codeRow || continuesMessage) {
+                    groups.append(current)
+                    current = ""
+                }
+            }
+            if !current.isEmpty { current += "\n" }
+            current += line
+            previous = line
+        }
+        if !current.isEmpty { groups.append(current) }
+        return groups.flatMap { headerSegments(of: $0) ?? [$0] }
     }
 
     /// 先按各自短信匹配规则，再按最终驿站去重。含敏感信息的片段不得离开解析器。
     static func applyRules(_ rules: CustomRules, to items: [ParsedPickup]) -> [ParsedPickup] {
+        deduplicated(items.compactMap { candidate -> ParsedPickup? in
+            guard var item = rules.apply(candidate) else { return nil }
+            if containsCredential(item.rawText) { item.rawText = "" }
+            return item
+        })
+    }
+
+    static func deduplicated(_ items: [ParsedPickup]) -> [ParsedPickup] {
         var seen: [String: [ParsedPickup]] = [:]
         var results: [ParsedPickup] = []
-        for candidate in items {
-            guard var item = rules.apply(candidate) else { continue }
-            if containsCredential(item.rawText) { item.rawText = "" }
+        for item in items {
             let key = item.code + "\u{1F}" + item.station
             if seen[key]?.contains(where: { !item.differentParcel(carrier: $0.carrier, note: $0.note) }) == true {
                 continue
@@ -204,8 +267,42 @@ enum PickupCodeParser {
         return true
     }
 
+    static let credentialWords = ["验证码", "动态密码", "动态口令", "动态码", "安全码", "一次性密码",
+                                  "登录码", "支付密码", "校验码", "认证码", "短信口令", "OTP"]
     static func containsCredential(_ text: String) -> Bool {
-        ["验证码", "动态密码", "动态口令", "动态码", "安全码", "一次性密码", "登录码", "支付密码", "校验码"].contains { text.contains($0) }
+        credentialWords.contains { text.contains($0) } || text.localizedCaseInsensitiveContains("otp")
+    }
+
+    private static let transit = ["正在派件", "派送中", "正在派送", "即将送达", "已发货", "已揽收", "运输中", "正在配送", "配送中", "在途"]
+    private static let arrived = ["已到", "已放入", "已存入", "已暂存", "已入库", "已入柜",
+                                  "请取件", "取件码", "开柜码", "提货码", "自提码", "取货码", "取件密码", "开柜密码"]
+    static func transitOnly(_ text: String) -> Bool {
+        transit.contains(where: text.contains) && !arrived.contains(where: text.contains)
+    }
+
+    static func completedOnly(_ text: String) -> Bool {
+        if ["已取件", "已取走", "已领取", "取件成功", "已完成取件"].contains(where: text.contains) {
+            let disclaimer = ["如已", "若已", "如果已", "请忽略", "是否已", "另有", "尚未"]
+            return !disclaimer.contains(where: text.contains)
+        }
+        // 驿站代签后仍需取件，只有纯签收通知才排除。
+        return text.contains("已签收") && !arrived.contains(where: text.contains) && !text.contains("请凭")
+    }
+
+    /// 识别候选所在的分句，不能借相邻包裹的“已到”放行运单、凭据或在途编号。
+    static func excludesCode(in text: String, range: Range<String.Index>) -> Bool {
+        let before = text[..<range.lowerBound].suffix(32)
+        let after = text[range.upperBound...].prefix(32)
+        if before.range(of: #"(?:https?://|www\.)[^\s，。；]*$"#, options: [.regularExpression, .caseInsensitive]) != nil { return true }
+        if before.range(of: #"(尾号|分机|转接|客服|电话|手机号码?|订单编?号|运单编?号?|快递单号|单号|物流编号|优惠券码|兑换码|邀请码|柜号|验证码|校验码|动态密码|动态口令|动态码|安全码|一次性密码|登录码|支付密码|认证码|短信口令|OTP)[为是：:\s【「“"（(]*$"#,
+                        options: [.regularExpression, .caseInsensitive]) != nil { return true }
+        if after.range(of: #"^\s*(?:是|为)(?:您|你的|您的|本次|登录|支付)*(?:验证码|动态码|校验码|安全码|登录码)"#,
+                       options: .regularExpression) != nil { return true }
+        let stops = "，,。；;！？!?\n"
+        let prefix = before.split(omittingEmptySubsequences: false, whereSeparator: stops.contains).last ?? ""
+        let suffix = after.prefix { !stops.contains($0) }
+        let clause = String(prefix) + String(suffix)
+        return transitOnly(clause) || completedOnly(clause)
     }
 
     private static func parseMessages(_ messages: [String]) -> [ParsedPickup] {
@@ -216,34 +313,8 @@ enum PickupCodeParser {
     private static func parseSegment(_ segment: String, knownCodes: [String]? = nil) -> [ParsedPickup] {
         // 在途/派件提醒没有取件标签与到站表述时直接跳过，
         // 避免把运单号、派件员尾号误报成取件码。
-        let transit = ["正在派件", "派送中", "即将送达", "已发货", "已揽收", "运输中", "正在配送", "在途"]
-        let arrived = ["已到", "已放入", "已存入", "已暂存", "已入库",
-                       "请取件", "请凭", "取件码", "开柜码", "提货码", "自提码", "取货码"]
-        if transit.contains(where: { segment.contains($0) }),
-           !arrived.contains(where: { segment.contains($0) }) {
-            return []
-        }
-        var codes = knownCodes ?? extractCodes(from: segment)
-        // 同短信多码时，在途分句里的码不导入（如「另有包裹JD663209在途」），
-        // 已到站分句的码保留。
-        if codes.count > 1 {
-            codes = codes.filter { code in
-                guard let range = segment.range(of: code,
-                                                options: [.caseInsensitive, .widthInsensitive])
-                else { return true }
-                let clauseStart = segment[..<range.lowerBound]
-                    .lastIndex(where: { "，。；;".contains($0) })
-                    .map { segment.index(after: $0) } ?? segment.startIndex
-                let clauseEnd = segment[range.upperBound...]
-                    .firstIndex(where: { "，。；;".contains($0) }) ?? segment.endIndex
-                let clause = segment[clauseStart..<clauseEnd]
-                let inTransit = ["在途", "派件", "派送", "运输中", "已发货", "已揽收"]
-                    .contains { clause.contains($0) }
-                let arrivedHere = ["已到", "取件码", "提货码", "开柜码", "请取件"]
-                    .contains { clause.contains($0) }
-                return !(inTransit && !arrivedHere)
-            }
-        }
+        guard !transitOnly(segment), !completedOnly(segment) else { return [] }
+        let codes = knownCodes ?? extractCodes(from: segment)
         guard !codes.isEmpty else { return [] }
         let cleaned = segment.folding(options: .widthInsensitive, locale: nil)
             .replacingOccurrences(of: "\n", with: " ")
@@ -474,11 +545,8 @@ enum PickupCodeParser {
         var seen = Set<String>()
         let sensitive = containsCredential(text)
         func add(_ raw: String, range: Range<String.Index>) {
-            // 尾号/分机/转接号不是取件码：码前紧挨这些词直接丢弃。
-            let before = text[..<range.lowerBound].suffix(8)
-            if ["尾号", "分机", "转接", "客服"].contains(where: { before.contains($0) }) {
-                return
-            }
+            guard raw.last.map({ !"-－−‐‑–—".contains($0) }) == true,
+                  !excludesCode(in: text, range: range) else { return }
             let code = raw.replacingOccurrences(of: "[−‐‑–—]", with: "-", options: .regularExpression)
                 .trimmingCharacters(
                 in: CharacterSet(charactersIn: "-－ "))
@@ -510,7 +578,7 @@ enum PickupCodeParser {
                     let suffix = text[r.upperBound...].drop(while: { $0 == " " || $0 == "\t" })
                     if let first = suffix.first, !first.isNewline, !"，,。；;、/和及！？!?】」』”".contains(first) &&
                         !suffix.hasPrefix("请") && !suffix.hasPrefix("取件") { break }
-                    if containsCredential(String(suffix.prefix(16))) { break }
+                    if containsCredential(String(suffix.prefix(16).prefix { !"，,。；;、".contains($0) })) { break }
                     add(String(text[r]), range: r)
                     end = r.upperBound
                 }
@@ -592,6 +660,12 @@ enum PickupCodeParser {
         if digits.count == 11 && digits.hasPrefix("1") { return false }
         if digits.count == 10 && (digits.hasPrefix("400") || digits.hasPrefix("800")) { return false }
         // 仅排除日历上实际存在的日期，不误伤其他以 20 开头的八位码。
+        let dateParts = code.split(separator: "-")
+        if dateParts.count == 3, dateParts[0].count == 4, dateParts[0].hasPrefix("20"),
+           let year = Int(dateParts[0]), let month = Int(dateParts[1]), let day = Int(dateParts[2]),
+           DateComponents(year: year, month: month, day: day).isValidDate(in: Calendar(identifier: .gregorian)) {
+            return false
+        }
         if digits.count == 8 && digits.hasPrefix("20") &&
             (code == digits || (code.count == 10 && code.hasPrefix(String(digits.prefix(4)) + "-"))) {
             let parts = DateComponents(year: Int(digits.prefix(4)), month: Int(digits.dropFirst(4).prefix(2)),

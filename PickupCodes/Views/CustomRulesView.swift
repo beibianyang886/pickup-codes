@@ -12,6 +12,8 @@ struct CustomRulesView: View {
     @State private var newBlock = ""
     @State private var importText = ""
     @State private var message = ""
+    @State private var presetMessage = ""
+    @State private var confirmPreset = false
     @State private var testText = ""
     @State private var testResult: [String] = []
     @FocusState private var fieldFocused: Bool
@@ -24,7 +26,7 @@ struct CustomRulesView: View {
                     .focused($fieldFocused)
                 Button("测试识别") { runTest() }
                     .disabled(testText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                ForEach(testResult, id: \.self) { line in
+                ForEach(Array(testResult.enumerated()), id: \.offset) { _, line in
                     Text(line).font(.callout)
                 }
             } header: {
@@ -33,9 +35,31 @@ struct CustomRulesView: View {
                 Text("粘贴短信看识别结果，以及命中了哪条规则、被哪条屏蔽词拦截。只在本机解析，不入库。")
             }
             Section {
+                Button("导入或更新通用规则") {
+                    fieldFocused = false
+                    let keys = Set(CustomRules.presetRules.map(\.keyword))
+                    if rules.contains(where: { keys.contains($0.keyword) && !CustomRules.isPreset($0) })
+                        || blocklist.contains(where: CustomRules.riskyBlocklist.contains) {
+                        confirmPreset = true
+                    } else {
+                        installPreset()
+                    }
+                }
+                .confirmationDialog("更新会覆盖同名规则并移除「退订」「优惠券」两个旧屏蔽词。",
+                                    isPresented: $confirmPreset, titleVisibility: .visible) {
+                    Button("继续更新", role: .destructive) { installPreset() }
+                    Button("取消", role: .cancel) {}
+                }
+                if !presetMessage.isEmpty { Text(presetMessage).font(.callout) }
+            } header: {
+                Text("通用规则包")
+            } footer: {
+                Text("补全常见驿站和平台，保留具体网点、其他自建规则及个人屏蔽词。购物平台优先于快递公司。")
+            }
+            Section {
                 ForEach(rules) { rule in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("含「\(rule.keyword)」→ \(rule.station)")
+                        Text(rule.station.isEmpty ? "含「\(rule.keyword)」" : "含「\(rule.keyword)」→ \(rule.station)")
                         if !rule.platform.isEmpty {
                             Text("平台：\(rule.platform)").font(.caption).foregroundStyle(.secondary)
                         }
@@ -87,19 +111,6 @@ struct CustomRulesView: View {
             }
 
             Section {
-                Button("一键导入/更新通用规则") {
-                    let applied = CustomRules.importPreset()
-                    rules = CustomRules.rules
-                    blocklist = CustomRules.blocklist
-                    message = "通用规则已更新：\(applied.rules) 条规则、\(applied.blocked) 个屏蔽词（同名旧规则已覆盖）"
-                }
-            } header: {
-                Text("通用规则包")
-            } footer: {
-                Text("常见驿站品牌与平台自动归类（多多/菜鸟/京东派/丰巢等），并屏蔽营销短信词。导入会覆盖同关键词的旧规则、重置屏蔽词，你自建的其他规则保留。")
-            }
-
-            Section {
                 Button("复制规则口令") {
                     #if canImport(UIKit)
                     UIPasteboard.general.string = CustomRules.exportCode()
@@ -127,6 +138,9 @@ struct CustomRulesView: View {
             }
         }
         .navigationTitle("自定义识别规则")
+        .onChangeCompat(of: testText) { _ in testResult = [] }
+        .onChangeCompat(of: rules) { _ in testResult = [] }
+        .onChangeCompat(of: blocklist) { _ in testResult = [] }
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
@@ -136,21 +150,30 @@ struct CustomRulesView: View {
         }
     }
 
+    private func installPreset() {
+        let installed = CustomRules.importPreset()
+        rules = CustomRules.rules
+        blocklist = CustomRules.blocklist
+        testResult = []
+        presetMessage = "已更新 \(installed.rules) 条通用规则和 \(installed.blocked) 个通用屏蔽词"
+    }
+
     /// 可解释的识别测试：结果 + 命中/拦截原因，不入库。
     private func runTest() {
         let text = testText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parsed = PickupCodeParser.parseAll(text)
+        fieldFocused = false
+        let rules = CustomRules()
+        let parsed = PickupCodeParser.parseAll(text, rules: rules)
         var lines: [String] = []
         if parsed.isEmpty {
             lines.append("未识别到取件码")
             if PickupCodeParser.containsCredential(text) {
                 lines.append("原因：含验证码类关键词，按防误报规则拦截")
             }
-            let transit = ["正在派件", "派送中", "即将送达", "已发货", "已揽收", "运输中"]
-            if transit.contains(where: { text.contains($0) }) {
+            if PickupCodeParser.transitOnly(text) {
                 lines.append("原因：像在途/派件提醒，没有取件标签")
             }
-            if lines.count == 1 {
+            if lines.count == 1 && !rules.blocks(text) {
                 lines.append("原因：没找到取件码标签或货架号格式，可试试 AI 增强解析")
             }
         } else {
@@ -162,7 +185,7 @@ struct CustomRulesView: View {
                 lines.append(line)
             }
         }
-        lines += CustomRules().explain(text)
+        lines += rules.explain(text)
         testResult = lines
     }
 }

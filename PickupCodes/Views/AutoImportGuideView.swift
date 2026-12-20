@@ -36,7 +36,7 @@ struct AutoImportGuideView: View {
             .sensoryFeedbackCompat(.success, trigger: feedbackTrigger)
             .sheet(item: $review) { batch in
                 ImportReviewView(batch: batch) { count in
-                    clipboardMessage = "已导入 \(count) 个取件码"
+                    clipboardMessage = "已保存 \(count) 件包裹"
                     feedbackTrigger += 1
                 }
             }

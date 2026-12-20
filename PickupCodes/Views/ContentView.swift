@@ -101,7 +101,7 @@ struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(
             for: UIResponder.keyboardDidHideNotification)) { _ in
-            withAnimation(.easeOut(duration: 0.25)) { keyboardVisible = false }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { keyboardVisible = false }
         }
         #endif
         .alert("本机存储提醒", isPresented: Binding(
@@ -121,7 +121,7 @@ struct ContentView: View {
         .sheet(item: $importReview) { batch in
             ImportReviewView(batch: batch) { count in
                 importFeedback += 1
-                showToast("已导入 \(count) 个取件码")
+                showToast("已保存 \(count) 件包裹")
             }
         }
         .onOpenURL { url in
@@ -257,7 +257,7 @@ struct ContentView: View {
             return
         }
         // URL 链接可被任意 App/网页触发，一律先核对再入库，不静默灌码。
-        let candidates = AutoImport.reviewCandidates(result.parsed, existing: codes)
+        let candidates = AutoImport.reviewCandidates(result.parsed, existing: codes, includeUpdates: true)
         guard !candidates.isEmpty else {
             showToast("取件码已在列表中")
             return

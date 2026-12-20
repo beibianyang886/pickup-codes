@@ -7,6 +7,7 @@ struct AISettingsView: View {
     @AppStorage(AIParser.cloudModelKey) private var model = "deepseek-chat"
     @State private var apiKey = ""
     @State private var keySaved = false
+    @State private var logs: [AIParser.TriggerLog] = []
     @FocusState private var fieldFocused: Bool
 
     var body: some View {
@@ -46,14 +47,14 @@ struct AISettingsView: View {
             } header: {
                 Text("云端 AI（可选）")
             } footer: {
-                Text("默认关闭。开启并填写自己的 API Key 后，仅当规则解析不出一封像取件短信的文本时，才会把该文本发到你填写的接口解析（OpenAI 兼容格式，默认 DeepSeek）。Key 保存在系统钥匙串，不随备份导出。")
+                Text("默认关闭。开启并填写自己的 API Key 后，本地规则未能识别且本机模型不可用或调用失败时，才会把相关短信片段发到所填接口（默认 DeepSeek）。截图只在本机处理。Key 保存在系统钥匙串，不随备份导出。")
             }
 
             Section {
-                if AIParser.triggerLogs.isEmpty {
+                if logs.isEmpty {
                     Text("暂无触发记录").foregroundStyle(.secondary)
                 } else {
-                    ForEach(AIParser.triggerLogs) { log in
+                    ForEach(logs) { log in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("\(log.channel) · \(log.source) AI")
@@ -67,6 +68,7 @@ struct AISettingsView: View {
                     }
                     Button("清空触发记录", role: .destructive) {
                         AIParser.clearTriggerLogs()
+                        logs = []
                     }
                 }
             } header: {
@@ -83,6 +85,9 @@ struct AISettingsView: View {
                 Button("完成") { fieldFocused = false }
             }
         }
-        .onAppear { keySaved = !(AIParser.cloudAPIKey ?? "").isEmpty }
+        .onAppear {
+            keySaved = !(AIParser.cloudAPIKey ?? "").isEmpty
+            logs = AIParser.triggerLogs
+        }
     }
 }

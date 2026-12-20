@@ -149,13 +149,15 @@ final class PickupStore: ObservableObject {
         insert(contentsOf: [item])
     }
 
-    func insert(contentsOf items: [PickupCode], onSaved: (() -> Void)? = nil,
-                onFailed: (() -> Void)? = nil) {
-        guard !items.isEmpty, !needsRecovery else { onFailed?(); return }
+    /// 一批新增和滞留更新只发布一次，成功回调以同一份磁盘快照为准。
+    func insert(contentsOf items: [PickupCode], replacements: [UUID: PickupCode] = [:],
+                onSaved: (() -> Void)? = nil, onFailed: (() -> Void)? = nil) {
+        guard !needsRecovery, !items.isEmpty || !replacements.isEmpty else { onFailed?(); return }
         var seen = Set(allRecords.map(\.uuid))
         let fresh = items.filter { seen.insert($0.uuid).inserted }
-        guard !fresh.isEmpty else { onSaved?(); return }
-        codes = (codes + fresh).sorted { $0.createdAt > $1.createdAt }
+        guard !fresh.isEmpty || !replacements.isEmpty else { onSaved?(); return }
+        let current = replacements.isEmpty ? codes : codes.map { replacements[$0.uuid] ?? $0 }
+        codes = fresh.isEmpty ? current : (current + fresh).sorted { $0.createdAt > $1.createdAt }
         save(onSaved: onSaved, onFailed: onFailed)
     }
 

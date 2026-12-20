@@ -274,7 +274,7 @@ struct PickupCodeListView: View {
                     statusFilter = .all
                 }
                 if !clipboardCandidates.isEmpty && !isSelecting {
-                    clipboardCandidates = AutoImport.reviewCandidates(clipboardCandidates, existing: codes)
+                    clipboardCandidates = AutoImport.reviewCandidates(clipboardCandidates, existing: codes, includeUpdates: true)
                 }
             }
             .onChangeCompat(of: searchText) { _ in selectedIDs.removeAll() }
@@ -393,7 +393,7 @@ struct PickupCodeListView: View {
                     }
                 } header: {
                     HStack(spacing: 6) {
-                        Button { stationSession = fullStationGroup(group) } label: {
+                        Button { openStation(group) } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: group.station == "短信"
                                   ? "message" : "building.2")
@@ -414,11 +414,11 @@ struct PickupCodeListView: View {
                                               items: group.items)
                         } else {
                             Button { shareBatch = PickupShare(group.items) } label: {
-                                Image(systemName: "square.and.arrow.up").frame(width: 38, height: 44)
+                                Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("分享本组待取码")
-                            Button { stationSession = fullStationGroup(group) } label: {
+                            Button { openStation(group) } label: {
                                 Label("到站取件", systemImage: "rectangle.stack")
                                     .foregroundStyle(AppPalette.accent)
                                     .frame(minHeight: 44)
@@ -801,15 +801,9 @@ struct PickupCodeListView: View {
 
     /// 到站取件始终出示该站全部待取件，不受当前搜索/筛选子集影响，
     /// 避免取完子集误以为本站已完成。
-    private func fullStationGroup(
-        _ group: PickupResults.StationGroup
-    ) -> PickupResults.StationGroup {
-        let items = codes.lazy.filter { !$0.isPickedUp }
-            .map(store.aliases.projected).filter { $0.stationGroupKey == group.key }
-            .sorted(by: order.precedes)
-        return PickupResults.StationGroup(
-            key: group.key, station: group.station,
-            items: items.isEmpty ? group.items : items)
+    private func openStation(_ group: PickupResults.StationGroup) {
+        let full = group.expanded(in: codes, aliases: store.aliases, order: order)
+        if !full.items.isEmpty { stationSession = full }
     }
 
     private func markPickedUp(ids: Set<UUID>) {
@@ -868,7 +862,7 @@ struct PickupCodeListView: View {
                     guard UIPasteboard.general.changeCount == count,
                           !AutoImport.isImported(fingerprint: fingerprint),
                           !AutoImport.isDismissed(fingerprint: fingerprint) else { return }
-                    let fresh = AutoImport.reviewCandidates(parsed, existing: codes)
+                    let fresh = AutoImport.reviewCandidates(parsed, existing: codes, includeUpdates: true)
                     withAnimation(reduceMotion ? nil : .pickupSpring) {
                         clipboardCandidates = fresh
                         clipboardRawText = fresh.isEmpty ? "" : text
@@ -891,6 +885,10 @@ struct PickupCodeListView: View {
                                      station: candidate.station,
                                      size: 36)
                     VStack(alignment: .leading, spacing: 1) {
+                        if candidate.aiParsed {
+                            Label("AI 解析，请核对", systemImage: "sparkles")
+                                .font(.caption).foregroundStyle(AppPalette.accent)
+                        }
                         Text(candidate.code)
                             .font(.system(.title3, design: .monospaced).bold())
                         Text([candidate.station, candidate.carrier,
@@ -912,7 +910,7 @@ struct PickupCodeListView: View {
                 Button {
                     importClipboardCandidates()
                 } label: {
-                    Label(clipboardCandidates.count > 1 ? "核对并导入" : "导入", systemImage: "tray.and.arrow.down.fill")
+                    Label(needsClipboardReview ? "核对并保存" : "导入", systemImage: "tray.and.arrow.down.fill")
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                 }
@@ -927,8 +925,13 @@ struct PickupCodeListView: View {
         .glassCard(cornerRadius: 20)
     }
 
+    private var needsClipboardReview: Bool {
+        clipboardCandidates.count > 1 || clipboardCandidates.first?.aiParsed == true ||
+            AutoImport.newCandidates(clipboardCandidates, existing: codes).isEmpty
+    }
+
     private func importClipboardCandidates() {
-        if clipboardCandidates.count > 1 || AutoImport.newCandidates(clipboardCandidates, existing: codes).isEmpty {
+        if needsClipboardReview {
             review = ImportBatch(items: clipboardCandidates, source: clipboardRawText)
         } else {
             AutoImport.insert(clipboardCandidates, rawText: clipboardRawText, into: store, onSaved: { _ in

@@ -78,9 +78,12 @@ enum AIParser {
     }
 
     private static let triggerLogKey = "ai.triggerLog"
+    private static let logLock = NSRecursiveLock()
 
     /// 触发记录只保留最近 7 天、最多 20 条，读取时自动清理过期记录。
     static var triggerLogs: [TriggerLog] {
+        logLock.lock()
+        defer { logLock.unlock() }
         guard let data = UserDefaults.standard.data(forKey: triggerLogKey),
               let logs = try? JSONDecoder().decode([TriggerLog].self, from: data) else { return [] }
         let cutoff = Date().addingTimeInterval(-7 * 86400)
@@ -92,10 +95,14 @@ enum AIParser {
     }
 
     static func clearTriggerLogs() {
+        logLock.lock()
+        defer { logLock.unlock() }
         UserDefaults.standard.removeObject(forKey: triggerLogKey)
     }
 
     private static func recordTrigger(channel: String, source: String, success: Bool, count: Int) {
+        logLock.lock()
+        defer { logLock.unlock() }
         var logs = triggerLogs
         logs.insert(TriggerLog(channel: channel, source: source, success: success, count: count), at: 0)
         if let data = try? JSONEncoder().encode(Array(logs.prefix(20))) {
@@ -105,63 +112,75 @@ enum AIParser {
 
     // MARK: - 入口
 
-    /// 规则优先，逐段兜底：整块多条时每行先走规则，规则为空且像取件
-    /// 短信的行单独走 AI，不再因整块认出几条就放弃其余条目；含验证码
-    /// 的行先把凭据数字打码再送 AI，凭据本身不离开手机。
-    static func parseWithFallback(_ text: String, allowCloud: Bool = true,
-                                  channel: String = "导入") async -> [ParsedPickup] {
-        let rules = CustomRules()
-        let whole = PickupCodeParser.parseAll(text, rules: rules)
-        let lines = text.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-        guard lines.count >= 2 else {
-            if !whole.isEmpty { return whole }
-            return await aiFallback(for: text, rules: rules, allowCloud: allowCloud, channel: channel)
-        }
-        var merged: [ParsedPickup] = []
-        var aiItems: [ParsedPickup] = []
-        for line in lines {
-            let ruled = PickupCodeParser.parseAll(line, rules: rules)
-            if !ruled.isEmpty {
-                merged += ruled
-            } else {
-                let ai = await aiFallback(for: line, rules: rules, allowCloud: allowCloud, channel: channel)
-                aiItems += ai
-                merged += ai
+    /// 测试可注入离线模型与 HTTP 响应，正式入口只使用系统模型和用户启用的接口。
+    struct Providers {
+        typealias Parse = (String) async -> [ParsedPickup]?
+        var device: Parse?
+        var cloud: Parse?
+
+        static func live(allowCloud: Bool) -> Providers {
+            var providers = Providers()
+            if onDeviceAvailable { providers.device = onDeviceParse }
+            if allowCloud && cloudEnabled, let key = cloudAPIKey, !key.isEmpty {
+                let endpoint = cloudBaseURL
+                let model = cloudModel
+                providers.cloud = { input in
+                    guard cloudEnabled, cloudBaseURL == endpoint else { return nil }
+                    return await cloudParse(input, baseURL: endpoint, key: key, model: model) {
+                        try await URLSession.shared.data(for: $0)
+                    }
+                }
             }
+            return providers
         }
-        let perLine = PickupCodeParser.applyRules(rules, to: merged)
-        // 逐行结果不少于整块时用逐行（驿站/平台不串行）；
-        // 逐行拆散上下文导致更少时，整块结果补上 AI 认出的条目。
-        if perLine.count >= whole.count - 1 { return perLine }
-        return PickupCodeParser.applyRules(rules, to: whole + aiItems)
     }
 
-    /// 单段 AI 兜底：打码凭据后判断与调用，结果标记 aiParsed 并记录触发。
-    private static func aiFallback(for text: String, rules: CustomRules,
-                                   allowCloud: Bool, channel: String) async -> [ParsedPickup] {
-        let redacted = redactingCredentials(text)
-        guard looksLikePickupText(redacted, rules: rules),
-              onDeviceAvailable || (allowCloud && cloudEnabled) else { return [] }
-        let (ai, source) = await aiParse(redacted, allowCloud: allowCloud)
-        var verified = verifiedItems(ai, in: redacted, rules: rules)
-        for index in verified.indices {
-            verified[index].aiParsed = true
-            verified[index].rawText = PickupCodeParser.containsCredential(text) ? "" : text
-            if verified[index].freeUntil == nil, text.contains("免费") {
-                verified[index].freeUntil = LockerDeadline.detect(text)
+    static func parseWithFallback(_ text: String, allowCloud: Bool = true, channel: String = "导入",
+                                  providers: Providers? = nil) async -> [ParsedPickup] {
+        let rules = CustomRules()
+        var active = providers
+        var merged: [ParsedPickup] = []
+        // 与本地解析共用分段，不在完整结果和逐行结果之间按数量猜测。
+        for segment in PickupCodeParser.inputSegments(text) {
+            guard !Task.isCancelled else { return [] }
+            let local = PickupCodeParser.parseAll(segment, rules: rules)
+            if !local.isEmpty {
+                merged += local
+                continue
+            }
+            guard !rules.blocks(segment) else { continue }
+            let safe = redactingCredentials(segment)
+            guard looksLikePickupText(safe, rules: rules) else { continue }
+            if active == nil { active = Providers.live(allowCloud: allowCloud) }
+            guard let active else { continue }
+            let input = String(safe.prefix(4000))
+            let choices = [("本机", active.device), ("云端", allowCloud ? active.cloud : nil)]
+            for (source, parse) in choices {
+                guard let parse, !Task.isCancelled else { continue }
+                let response = await parse(input)
+                guard !Task.isCancelled else { return [] }
+                var verified = verifiedItems(response ?? [], in: input, rules: rules)
+                for index in verified.indices {
+                    verified[index].aiParsed = true
+                    if safe != segment { verified[index].rawText = "" }
+                    let own = verified[index].rawText
+                    if own.contains("免费") || own.contains("收费开始") {
+                        verified[index].freeUntil = LockerDeadline.detect(own)
+                    }
+                }
+                recordTrigger(channel: channel, source: source, success: !verified.isEmpty, count: verified.count)
+                merged += verified
+                // 本机正常返回空结果也视为完成，只有调用失败才考虑用户启用的云端。
+                if response != nil { break }
             }
         }
-        recordTrigger(channel: channel, source: source,
-                      success: !verified.isEmpty, count: verified.count)
-        return verified
+        return PickupCodeParser.deduplicated(merged)
     }
 
     /// 把验证码/动态密码等凭据数字打码，AI 只看到上下文看不到凭据。
     static func redactingCredentials(_ text: String) -> String {
         text.replacingOccurrences(
-            of: #"(?:验证码|动态密码|动态口令|动态码|安全码|一次性密码|登录码|支付密码|校验码)[为是：:\s]*[0-9０-９]{4,8}"#,
+            of: #"(?:验证码|动态密码|动态口令|动态码|安全码|一次性密码|登录码|支付密码|校验码)[为是：:\s]*[0-9０-９]{4,8}(?=$|[\s，,。；;！!？?、】）\p{Han}])(?![\s，,、]+[0-9０-９Ａ-Ｚａ-ｚA-Za-z])"#,
             with: "凭据已隐藏", options: .regularExpression)
     }
 
@@ -182,11 +201,13 @@ enum AIParser {
 
     /// 只对像取件短信的文本调 AI，避免验证码/营销短信白白调用与误报。
     static func looksLikePickupText(_ text: String, rules: CustomRules = CustomRules()) -> Bool {
-        let context = ["取件", "提货", "自提", "驿站", "快递柜", "丰巢", "包裹", "快递", "出库", "货架", "代收", "开柜", "码是"]
-        // AI 接收整批文本。任一短信含屏蔽词或凭据，都不能把整批交给模型。
+        let context = ["取件", "提货", "自提", "驿站", "快递柜", "丰巢", "包裹", "快递", "出库", "货架", "代收", "开柜"]
+        // 无法安全打码、尚在运输或用户主动屏蔽的片段不送模型。
         let compact = text.folding(options: .widthInsensitive, locale: nil).filter { !$0.isWhitespace }
         guard !rules.blocks(text), !rules.blocks(compact),
-              !PickupCodeParser.containsCredential(compact) else { return false }
+              !PickupCodeParser.containsCredential(compact),
+              !PickupCodeParser.transitOnly(compact), !PickupCodeParser.completedOnly(compact),
+              compact.contains(where: { $0.isNumber }) else { return false }
         return context.contains(where: { compact.contains($0) })
     }
 
@@ -198,15 +219,15 @@ enum AIParser {
             return false
         }
         let compact = text.folding(options: .widthInsensitive, locale: nil).filter { !$0.isWhitespace }
-        guard !PickupCodeParser.containsCredential(compact) else { return false }
+        guard !PickupCodeParser.containsCredential(compact), !PickupCodeParser.transitOnly(compact),
+              !PickupCodeParser.completedOnly(compact) else { return false }
         let token = #"(?<![A-Za-z0-9-])"# + code + #"(?![A-Za-z0-9-])"#
         var start = compact.startIndex
         while let match = compact.range(of: token, options: [.regularExpression, .caseInsensitive],
                                          range: start..<compact.endIndex) {
-            let before = compact[..<match.lowerBound].suffix(12)
             let after = compact[match.upperBound...]
-            if before.range(of: #"(?:尾号|电话|手机号码?|订单号|运单号|快递单号|单号)[为是:]?$"#,
-                            options: .regularExpression) == nil && !after.hasPrefix("年") {
+            if !PickupCodeParser.excludesCode(in: compact, range: match),
+               !after.hasPrefix("年"), !after.hasPrefix("元"), !after.hasPrefix("号柜") {
                 return true
             }
             start = match.upperBound
@@ -233,17 +254,6 @@ enum AIParser {
     规则：只提取真实取件码，验证码、手机号、订单号、金额、年份不是取件码；没有取件码时输出 {"items":[]}；字段不确定就留空字符串。
     """
 
-    private static func aiParse(_ text: String, allowCloud: Bool) async -> (items: [ParsedPickup], source: String) {
-        let capped = String(text.prefix(4000))
-        if onDeviceAvailable, let items = await onDeviceParse(capped) {
-            return (items, "本机")
-        }
-        if allowCloud, cloudEnabled, let items = await cloudParse(capped) {
-            return (items, "云端")
-        }
-        return ([], onDeviceAvailable ? "本机" : "云端")
-    }
-
     private static func map(_ result: AIResult, rawText: String) -> [ParsedPickup] {
         result.items.map { item in
             ParsedPickup(
@@ -257,7 +267,7 @@ enum AIParser {
         }
     }
 
-    private static func decode(_ json: String, rawText: String) -> [ParsedPickup]? {
+    static func decode(_ json: String, rawText: String) -> [ParsedPickup]? {
         // 容忍模型在 JSON 外包一层代码块/说明文字
         guard let start = json.firstIndex(of: "{"), let end = json.lastIndex(of: "}"), start <= end else { return nil }
         let slice = String(json[start...end])
@@ -285,16 +295,19 @@ enum AIParser {
 
     // MARK: 云端 OpenAI 兼容接口
 
-    private static func cloudParse(_ text: String) async -> [ParsedPickup]? {
-        guard let key = cloudAPIKey, !key.isEmpty,
-              let url = URL(string: cloudBaseURL.trimmingCharacters(in: .whitespaces) + "/chat/completions"),
-              url.scheme == "https" else { return nil }
+    static func cloudParse(_ text: String, baseURL: String, key: String, model: String,
+                           send: (URLRequest) async throws -> (Data, URLResponse)) async -> [ParsedPickup]? {
+        guard !key.isEmpty,
+              let base = URL(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines)),
+              base.scheme?.lowercased() == "https", base.host?.isEmpty == false,
+              base.user == nil, base.password == nil, base.query == nil, base.fragment == nil else { return nil }
+        let url = base.appendingPathComponent("chat").appendingPathComponent("completions")
         var request = URLRequest(url: url, timeoutInterval: 20)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         let body: [String: Any] = [
-            "model": cloudModel,
+            "model": model,
             "temperature": 0,
             "messages": [
                 ["role": "system", "content": instructions],
@@ -302,7 +315,7 @@ enum AIParser {
             ],
         ]
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        guard let (data, response) = try? await send(request),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let choices = object["choices"] as? [[String: Any]],

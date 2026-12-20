@@ -1,0 +1,217 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+/// 不读取真实密钥，不发网络请求，经过生产用分段、模型响应解码、去重与存储路径。
+@main
+enum RecognitionFlowTests {
+    @MainActor
+    static func main() async throws {
+        let defaults = UserDefaults.standard
+        let keys = ["customRules.rules", "customRules.blocklist", "ai.triggerLog",
+                    "privacy.saveSMS", "autoImport.importedFingerprints"]
+        let previous = keys.map { defaults.object(forKey: $0) }
+        defer { for (key, value) in zip(keys, previous) { defaults.set(value, forKey: key) } }
+        defaults.set(true, forKey: "privacy.saveSMS")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var count = 0
+        var failures: [String] = []
+        func check(_ ok: Bool, _ title: String) {
+            count += 1
+            if !ok { failures.append(title) }
+        }
+        CustomRules.rules = [.init(keyword: "北门丰巢", station: "宿舍"),
+                             .init(keyword: "菜鸟驿站", station: "旧配置")]
+        CustomRules.blocklist = ["退订", "专属营销"]
+        let pack = CustomRules.importPreset()
+        check(pack.rules == 42 && pack.blocked == 12, "通用包规模")
+        CustomRules.importPreset()
+        check(CustomRules.rules.count == 43 && CustomRules.blocklist.count == 13, "反复更新不重复")
+        check(CustomRules.blocklist.contains("专属营销") && !CustomRules.blocklist.contains("退订"), "迁移私人屏蔽词")
+        check(!CustomRules.rules.contains { $0.station == "旧配置" }, "更新旧版同名规则")
+        for rule in CustomRules.presetRules {
+            let parsed = PickupCodeParser.parse("【\(rule.keyword)】您的包裹已到，取件码779922")
+            let match = parsed?.code == "779922" &&
+                (rule.station.isEmpty || parsed?.station == rule.station) &&
+                (rule.platform.isEmpty || parsed?.platform.rawValue == rule.platform)
+            check(match, "通用规则 \(rule.keyword) \(parsed?.station ?? "-") \(parsed?.platform.rawValue ?? "-")")
+        }
+        for word in CustomRules.presetBlocklist {
+            check(PickupCodeParser.parseAll("【快递】\(word)取件码654321").isEmpty, "通用屏蔽 \(word)")
+        }
+        let east = "【丰巢】包裹已存入东门丰巢快递柜，取件码123456。"
+        let west = east.replacingOccurrences(of: "东门", with: "西门")
+        check(PickupCodeParser.parseAll(east + west).map(\.station) == ["东门丰巢快递柜","西门丰巢快递柜"], "品牌不能覆盖分店")
+        check(PickupCodeParser.parse(east.replacingOccurrences(of: "东门", with: "北门"))?.station == "宿舍", "个人规则优先")
+        check(PickupCodeParser.parse("【妈妈驿站】您的快递已到阳光小区妈妈驿站，取件码123456。")?.station == "阳光小区妈妈驿站", "保留具体地址")
+        check(PickupCodeParser.parse("【多多驿站】中通快递已到，提货码ABC1234。")?.platform == .pinduoduo, "物流兜底不抢平台")
+        check(PickupCodeParser.parse("【菜鸟驿站】拼多多包裹由京东快递配送，取件码123456")?.platform == .pinduoduo, "购物平台优先")
+        check(PickupCodeParser.parse("【菜鸟驿站】中通快递已到，取件码123456，优惠券，退订回T")?.platform == .taobao, "营销尾注不误杀")
+        let mixed = "【京东】包裹已到，运单号JD123456，取件码789012，验证码AB123456，请勿泄露"
+        check(PickupCodeParser.parseAll(mixed).map(\.code) == ["789012"] && PickupCodeParser.parse(mixed)?.rawText == "", "运单及字母验证码")
+        check(PickupCodeParser.parseAll("包裹已到，另有包裹JD663209在途。").isEmpty, "只有在途编号")
+        check(PickupCodeParser.parseAll("取件码123456、654321，验证码123123").map(\.code) == ["123456", "654321"], "验证码不吞并列码")
+        check(PickupCodeParser.parseAll("取件码2026-6-9").isEmpty, "非补零日期")
+        for tail in ["运单号JD123456", "订单编号JD123456", "优惠券码B778899", "查询 https://abc.com/X12345", "如已取件请忽略"] {
+            check(PickupCodeParser.parseAll("【丰巢】快递已入柜，开柜码A1056，" + tail).map(\.code) == ["A1056"], "附注 \(tail)")
+        }
+        for t in ["包裹JD778899已签收", "包裹JD778899已取件", "取件码6-1-"] {
+            check(PickupCodeParser.parseAll(t).isEmpty, "非待取或残码 \(t)")
+        }
+        check(PickupCodeParser.parse("【丰巢】包裹已签收，请凭取件码123456取件")?.code == "123456", "保留代签待取")
+        let split = "【菜鸟驿站】您的快递已到东门店，取件码6-1-\n1024"
+        let detail = "【京东快递】包裹已到东门店\n取件码123456\n免费保管至明天18:00"
+        let rows = "【丰巢】取件码123456\n654321"
+        for input in [split, detail, rows, east + "\n" + west] {
+            let local = PickupCodeParser.parseAll(input)
+            let combined = await AIParser.parseWithFallback(input, providers: .init())
+            check(!local.isEmpty && combined == local, "分段一致 \(input)")
+        }
+        check(PickupCodeParser.parse(split)?.code == "6-1-1024", "折行拼接")
+        let d = PickupCodeParser.parse(detail)
+        check(d?.station == "东门店" && d?.platform == .jd && d?.freeUntil != nil, "跨行元数据")
+        check(PickupCodeParser.parseAll(rows).map(\.code) == ["123456", "654321"], "连续柜码")
+        check(PickupCodeParser.parse("取件码是零八八三")?.code == "0883", "中文码保留前导零")
+        check(PickupCodeParser.parse("取件码是十二点前领取") == nil, "不猜自然语言")
+        print("通用规则及本地解析 \(count - failures.count)/\(count)")
+
+        let ruleCount = count
+        let ruleFailures = failures.count
+        AIParser.clearTriggerLogs()
+        let obscure = "【社区】快递放南门，报暗号 739201 领包裹"
+        let payload = #"{"items":[{"code":"739201","station":"南门","platform":"菜鸟"},{"code":"000000"},{"code":"739201","station":"南门"}]}"#
+        let model = "示例\n" + payload + "\n结束"
+        let body = try JSONSerialization.data(withJSONObject: ["choices": [["message": ["content": model]]]])
+        var requests: [URLRequest] = []
+        var deviceInputs: [String] = []
+        var providers = AIParser.Providers(device: { text in
+            deviceInputs.append(text)
+            return nil
+        }, cloud: { text in
+            await AIParser.cloudParse(text, baseURL: "https://example.invalid/v1/", key: "mock", model: "mock-model") { request in
+                requests.append(request)
+                return (body, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        })
+        let result = await AIParser.parseWithFallback(east + "\n" + obscure + "\n" + west, providers: providers)
+        check(result.map(\.code) == ["123456","739201","123456"], "只有中间一条走 AI，保持顺序")
+        check(result.filter(\.aiParsed).map(\.rawText) == [obscure], "AI 删除幻觉与重复，原文隔离")
+        check(result.first(where: \.aiParsed)?.platform == .taobao, "菜鸟映射")
+        check(requests.count == 1 && deviceInputs == [obscure], "本机失败后云端兜底")
+        let req = requests.first
+        check(req?.url?.absoluteString == "https://example.invalid/v1/chat/completions" &&
+              req?.httpMethod == "POST" && req?.value(forHTTPHeaderField: "Authorization") == "Bearer mock", "请求地址、方法和鉴权")
+        func sent(_ request: URLRequest?) -> String? {
+            guard let data = request?.httpBody, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let messages = json["messages"] as? [[String: String]], json["model"] as? String == "mock-model"
+            else { return nil }
+            return messages.last?["content"]
+        }
+        check(sent(req) == obscure, "只提交未识别的短信")
+        check(AIParser.triggerLogs.map(\.source) == ["云端","本机"] && AIParser.triggerLogs.first?.count == 1, "日志区分两次模型尝试")
+        let tagged = obscure + "。验证码 556677 请勿泄露"
+        let safe = await AIParser.parseWithFallback(tagged, providers: providers)
+        check(sent(requests.last) == obscure + "。凭据已隐藏 请勿泄露", "检查实际请求体已打码")
+        check(safe.count == 1 && safe.first?.rawText == "", "凭据短信不保存原文")
+        let calls = requests.count
+        for unsafe in ["快递验证码123456789012", "包裹验证码1234 5678", "包裹验证码AB123456", "快递安全码 １２ ３４５６",
+                       "快递验证码1234.5678", "快递验证码1234—5678", "包裹JD778899已签收", "包裹JD778899已取件",
+                       "包裹JD663209在途", "包裹已发货，单号739201", "【快递】贷款739201", "快递验证码123456", "快递专属营销739201"] {
+            let ignored = await AIParser.parseWithFallback(unsafe, providers: providers)
+            check(ignored.isEmpty && calls == requests.count, "禁止上传 \(unsafe)")
+        }
+        _ = await AIParser.parseWithFallback(obscure, allowCloud: false, channel: "截图识别", providers: providers)
+        check(requests.count == calls, "截图不得访问云端")
+        providers.device = { text in AIParser.decode(model, rawText: text) }
+        let offline = await AIParser.parseWithFallback(obscure, providers: providers)
+        check(offline.map(\.code) == ["739201"] && offline.first?.aiParsed == true && requests.count == calls, "本机成功不调用云端")
+        check(AIParser.decode("broken", rawText: obscure) == nil, "模型响应损坏")
+        for status in [200, 401, 429, 500] {
+            let parsed = await AIParser.cloudParse(obscure, baseURL: "https://example.invalid", key: "mock", model: "test") { request in
+                (status == 200 ? Data("bad".utf8) : body,
+                 HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+            }
+            check(parsed == nil, "拒绝非法响应 \(status)")
+        }
+        let timeout = await AIParser.cloudParse(obscure, baseURL: "https://example.invalid", key: "mock", model: "test") { _ in
+            throw URLError(.timedOut)
+        }
+        check(timeout == nil, "超时安全返回")
+        for url in ["http://example.invalid","https://example.invalid?key=1","/missing"] {
+            let rejected = await AIParser.cloudParse(obscure, baseURL: url, key: "mock", model: "test") { _ in
+                fatalError("不允许发送")
+            }
+            check(rejected == nil, "拒绝不适用的地址 \(url)")
+        }
+        for t in ["包裹739201在途","包裹运单号739201","包裹尾号739201","快递739201元","包裹739201号柜"] {
+            check(!AIParser.validate(.init(code: "739201"), in: t), "AI 防误报 \(t)")
+        }
+        let store = PickupStore(support: root)
+        func receive(_ input: String) async -> String {
+            await AutoImport.importInBackground(text: input, store: store, providers: providers) { _ in }
+        }
+        check(await receive(obscure).contains("由 AI 解析"), "后台来源提示")
+        check(await receive(obscure).contains("未重复"), "AI 重放")
+        let persisted = PickupStore(support: root).codes
+        check(persisted.count == 1 && persisted.first?.aiParsed == true, "重启保留 AI 标记")
+        let backup = BackupService.exportData(codes: persisted, includeRawText: false)!
+        let restored = BackupService.newRecords(from: BackupService.decode(backup)!, existing: [])
+        check(restored.first?.aiParsed == true && restored.first?.rawText == "", "脱敏备份保留来源")
+        for _ in 0..<22 { _ = await AIParser.parseWithFallback(obscure, providers: providers) }
+        let logData = defaults.data(forKey: "ai.triggerLog")!
+        check(AIParser.triggerLogs.count == 20 && !String(decoding: logData, as: UTF8.self).contains("739201"), "日志上限与隐私")
+        AIParser.clearTriggerLogs()
+        check(AIParser.triggerLogs.isEmpty, "清空日志")
+        print("AI 解析与接口模拟 \(count - ruleCount - failures.count + ruleFailures)/\(count - ruleCount)")
+
+        check(await receive(east + west).contains("已导入 2"), "同码不同柜真实落盘")
+        let reminder = east + "包裹滞留，请尽快取件，免费保管至明天18:00"
+        check(await receive(reminder).contains("已更新 1"), "滞留更新不新增")
+        check(await receive(reminder).contains("未重复"), "相同提醒幂等")
+        let restart = PickupStore(support: root)
+        let eastItem = restart.codes.first { $0.station == "东门丰巢快递柜" }!
+        check(eastItem.freeUntil != nil && eastItem.note == "即将超时" && restart.codes.count == 3, "滞留重启")
+        check(restart.codes.first(where: { $0.station == "西门丰巢快递柜" })?.note == "", "不影响另一个柜")
+        let earlier = ParsedPickup(code: eastItem.code, station: eastItem.station, freeUntil: Date())
+        check(AutoImport.plan([earlier], existing: restart.codes).updates[eastItem.uuid]?.freeUntil == earlier.freeUntil, "更早截止")
+        var conflict = eastItem
+        conflict.uuid = UUID()
+        check(AutoImport.plan([earlier], existing: [eastItem, conflict]).count == 0, "不猜同码同站更新对象")
+        let t = ParsedPickup(code: "123456", station: eastItem.station, note: "尾号1234")
+        conflict.note = "尾号1234 · 即将超时"
+        check(AutoImport.plan([t], existing: [conflict], background: true).count == 0, "提醒标签不改变尾号身份")
+        let counter = PickupStore(support: root.appendingPathComponent("station"))
+        let first = PickupCode(code: "8-1-1111", station: "东门店", carrier: "中通", createdAt: Date(timeIntervalSince1970: 100))
+        let second = PickupCode(code: "8-1-2222", station: "东门快递超市", carrier: "申通", createdAt: Date(timeIntervalSince1970: 200))
+        let third = PickupCode(code: "8-1-3333", station: "东门店", carrier: "圆通", createdAt: Date(timeIntervalSince1970: 300))
+        let other = PickupCode(code: "8-1-1111", station: "西门店")
+        let done = PickupCode(code: "1001", station: "东门店", isPickedUp: true)
+        counter.insert(contentsOf: [first,second,third,other,done])
+        var aliases = StationAliases()
+        aliases.assign(["东门店","东门快递超市"], to: "小区东门")
+        let results = PickupResults(counter.codes, query: "申通", status: .pending, platform: nil, aliases: aliases)
+        check(results.count == 1, "筛选仅见申通")
+        let group = results.groups[0].expanded(in: counter.codes, aliases: aliases, order: .oldest)
+        check(group.items.map(\.uuid) == [first.uuid, second.uuid, third.uuid], "到站展开别名组，排除已取和其他站")
+        func pending() -> Set<UUID> { Set(counter.codes.filter { !$0.isPickedUp }.map(\.uuid)) }
+        counter.setPickedUp(id: second.uuid, pickedUp: true)
+        check(group.nextPending(after: 1, pending: pending()) == 2, "从中间取件")
+        counter.setPickedUp(id: third.uuid, pickedUp: true)
+        check(group.nextPending(after: 2, pending: pending()) == 0, "末尾回到第一件")
+        counter.setPickedUp(id: first.uuid, pickedUp: true)
+        check(group.nextPending(after: 0, pending: pending()) == nil && pending() == [other.uuid], "本站取完不影响其他站")
+        counter.setPickedUp(id: first.uuid, pickedUp: false)
+        check(group.nextPending(after: 2, pending: pending()) == 0, "撤销最后一件")
+        check(await counter.waitForWrites(), "批次落盘")
+        let reopened = PickupStore(support: root.appendingPathComponent("station"))
+        check(reopened.item(id: first.uuid)?.isPickedUp == false && reopened.item(id: second.uuid)?.isPickedUp == true, "重启保留取件和撤销")
+        check(group.expanded(in: [], aliases: aliases, order: .oldest).items.isEmpty, "旧筛选结果不展示已删除记录")
+        let reimport = ParsedPickup(code: third.code, station: third.station)
+        check(AutoImport.plan([reimport], existing: reopened.codes).count == 1, "已取后可重用同码")
+        for failure in failures { print("失败 \(failure)") }
+        print("新增检查合计 \(count - failures.count)/\(count)")
+        if !failures.isEmpty { exit(1) }
+    }
+}

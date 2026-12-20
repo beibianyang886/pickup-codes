@@ -17,6 +17,8 @@ struct AddPickupCodeView: View {
     @State private var parseFeedback = 0
     @State private var parsedText: String?
     @State private var candidates: [ParsedPickup] = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var recognitionTask: Task<Void, Never>?
     @State private var isParsing = false
     @State private var isSaving = false
     @State private var saveFailed = false
@@ -89,7 +91,8 @@ struct AddPickupCodeView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .sensoryFeedbackCompat(.success, trigger: parseFeedback)
-            .animation(.pickupSpring, value: parseMessage)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: parseMessage)
+            .onDisappear { recognitionTask?.cancel() }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }.disabled(isSaving)
@@ -140,6 +143,10 @@ struct AddPickupCodeView: View {
             if isParsing && !photos.isEmpty {
                 ProgressView("正在识别 \(progress) / \(photos.count)", value: Double(progress), total: Double(photos.count))
             }
+            if suggested?.aiParsed == true && suggested?.code == code {
+                Label("AI 解析，请核对取件码和站名", systemImage: "sparkles")
+                    .font(.callout).foregroundStyle(AppPalette.accent)
+            }
             if !parseMessage.isEmpty {
                 Text(parseMessage).font(.caption).foregroundStyle(.secondary)
             }
@@ -157,7 +164,7 @@ struct AddPickupCodeView: View {
         var items = candidates
         if !items.isEmpty {
             let editedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
-            if items[0].code != editedCode { items[0].rawText = "" }
+            if items[0].code != editedCode { items[0].rawText = ""; items[0].aiParsed = false }
             items[0].code = editedCode
             items[0].carrier = carrier
             items[0].station = station
@@ -188,13 +195,14 @@ struct AddPickupCodeView: View {
     private func recognize(_ picked: [PhotosPickerItem]) {
         progress = 0
         isParsing = true
-        Task { @MainActor in
+        recognitionTask = Task { @MainActor in
             defer { photos = []; isParsing = false }
             var texts: [String] = []
             var hits: [ParsedPickup] = []
             var missed: [Int] = []
             // 逐张处理，避免同时解码多张原图。截图 OCR 始终只走本机。
             for (index, photo) in picked.enumerated() {
+                guard !Task.isCancelled else { return }
                 progress = index + 1
                 do {
                     guard let data = try await photo.loadTransferable(type: Data.self) else {
@@ -209,6 +217,7 @@ struct AddPickupCodeView: View {
                     hits.append(contentsOf: parsed)
                 } catch { missed.append(index + 1) }
             }
+            guard !Task.isCancelled else { return }
             guard !texts.isEmpty else {
                 parseMessage = "读取失败，请换一张清晰截图或手动输入。"
                 return
@@ -226,10 +235,10 @@ struct AddPickupCodeView: View {
 
     private func parseSMS(_ source: String) {
         isParsing = true
-        Task { @MainActor in
+        recognitionTask = Task { @MainActor in
             defer { isParsing = false }
             var results = await AIParser.parseWithFallback(source, allowCloud: !fromScreenshot, channel: fromScreenshot ? "截图识别" : "粘贴导入")
-            guard source == smsText else { return }
+            guard !Task.isCancelled, source == smsText else { return }
             if fromScreenshot {
                 for index in results.indices { results[index].rawText = "" }
             }
@@ -268,12 +277,17 @@ struct AddPickupCodeView: View {
             !$0.isPickedUp && $0.uuid != editing?.uuid &&
                 AutoImport.duplicateKey(code: $0.code, station: $0.station) == key
         }) {
+            if editing == nil, candidates.count == 1,
+               !AutoImport.plan(editedBatch.items, existing: store.codes).updates.isEmpty {
+                review = editedBatch
+                return
+            }
             duplicate = true
             return
         }
         if let editing {
             store.update(id: editing.uuid) { value in
-                if value.code != trimmedCode { value.rawText = "" }
+                if value.code != trimmedCode { value.rawText = ""; value.aiParsed = false }
                 value.freeUntil = freeUntil
                 value.code = trimmedCode
                 value.station = trimmedStation
@@ -301,7 +315,8 @@ struct AddPickupCodeView: View {
             carrier: carrier.trimmingCharacters(in: .whitespacesAndNewlines),
             platform: platform,
             note: note.trimmingCharacters(in: .whitespacesAndNewlines),
-            rawText: saveSMS && !fromScreenshot ? ownRawText : "", freeUntil: freeUntil
+            rawText: saveSMS && !fromScreenshot ? ownRawText : "", freeUntil: freeUntil,
+            aiParsed: suggested?.aiParsed == true && suggested?.code == trimmedCode
         )
         store.insert(item)
         finishAfterWrite()

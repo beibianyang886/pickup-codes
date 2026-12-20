@@ -113,7 +113,7 @@ enum AutoImport {
     }
 
     /// 预览保留疑似不同的包裹，自动入库仍按码和站点去重。
-    static func reviewCandidates(_ items: [ParsedPickup], existing: [PickupCode]) -> [ParsedPickup] {
+    static func reviewCandidates(_ items: [ParsedPickup], existing: [PickupCode], includeUpdates: Bool = false) -> [ParsedPickup] {
         guard !items.isEmpty else { return [] }
         let pending = Dictionary(grouping: existing.filter { !$0.isPickedUp }) {
             duplicateKey(code: $0.code, station: $0.station)
@@ -121,6 +121,7 @@ enum AutoImport {
         var seen: [String: [ParsedPickup]] = [:]
         return items.filter { item in
             let key = duplicateKey(code: item.code, station: item.station)
+            if includeUpdates, reminderUpdate(item, matches: pending[key] ?? []) != nil { return true }
             guard (pending[key] ?? []).allSatisfy({ item.differentParcel(carrier: $0.carrier, note: $0.note) }),
                   (seen[key] ?? []).allSatisfy({ item.differentParcel(carrier: $0.carrier, note: $0.note) })
             else { return false }
@@ -144,6 +145,48 @@ enum AutoImport {
         return items.filter { known.insert(duplicateKey(code: $0.code, station: $0.station)).inserted }
     }
 
+    struct ImportPlan {
+        var additions: [ParsedPickup]
+        var updates: [UUID: PickupCode] = [:]
+        var count: Int { additions.count + updates.count }
+    }
+
+    /// 只有能定位到唯一一件待取包裹时才合并滞留提醒。不能凭同码修改别人的包裹。
+    private static func reminderUpdate(_ parsed: ParsedPickup, matches: [PickupCode]) -> PickupCode? {
+        let urgent = ["滞留", "即将超时", "免费保管即将", "已超时", "已逾期"].contains(where: parsed.rawText.contains)
+        guard urgent || parsed.freeUntil != nil else { return nil }
+        let compatible = matches.filter {
+            !parsed.differentParcel(carrier: $0.carrier, note: $0.note)
+        }
+        guard compatible.count == 1, let original = compatible.first else { return nil }
+        var updated = original
+        if urgent && !updated.note.contains("即将超时") {
+            updated.note = updated.note.isEmpty ? "即将超时" : updated.note + " · 即将超时"
+        }
+        if let deadline = parsed.freeUntil, deadline < (updated.freeUntil ?? .distantFuture) {
+            updated.freeUntil = deadline
+        }
+        return updated == original ? nil : updated
+    }
+
+    /// 核对页与后台共用。先找需要更新的旧件，再单独计算新件，防止提前去重吞掉提醒。
+    static func plan(_ items: [ParsedPickup], existing: [PickupCode],
+                     keepDuplicates: Bool = false, background: Bool = false) -> ImportPlan {
+        if keepDuplicates { return ImportPlan(additions: items) }
+        var plan = ImportPlan(additions: background ? reviewCandidates(items, existing: existing)
+                                                   : newCandidates(items, existing: existing))
+        let pending = Dictionary(grouping: existing.filter { !$0.isPickedUp }) {
+            duplicateKey(code: $0.code, station: $0.station)
+        }
+        for item in items {
+            let key = duplicateKey(code: item.code, station: item.station)
+            guard let matches = pending[key] else { continue }
+            let latest = matches.map { plan.updates[$0.uuid] ?? $0 }
+            if let update = reminderUpdate(item, matches: latest) { plan.updates[update.uuid] = update }
+        }
+        return plan
+    }
+
     /// 把解析结果入库；与已有待取件记录同码同站的跳过。
     /// 不回填整段文本，避免把验证码、截图无关信息存入原文。
     @discardableResult
@@ -153,27 +196,15 @@ enum AutoImport {
                        keepDuplicates: Bool = false,
                        onSaved: ((Int) -> Void)? = nil,
                        onFailed: (() -> Void)? = nil) -> Int {
-        // 滞留/超时提醒与已有待取件同码同站：不建重复卡片，
-        // 给原卡片打「即将超时」标记并采用更早的免费截止。
-        let overdueWords = ["滞留", "即将超时", "超时收费", "免费保管即将", "尽快取件", "逾期"]
-        for parsed in parsedList where overdueWords.contains(where: { parsed.rawText.contains($0) }) {
-            let key = duplicateKey(code: parsed.code, station: parsed.station)
-            guard let existing = store.codes.first(where: {
-                !$0.isPickedUp && duplicateKey(code: $0.code, station: $0.station) == key
-            }) else { continue }
-            store.update(id: existing.id) { item in
-                if !item.note.contains("即将超时") {
-                    item.note = item.note.isEmpty ? "即将超时" : item.note + " · 即将超时"
-                }
-                if let deadline = parsed.freeUntil,
-                   item.freeUntil == nil || deadline < item.freeUntil! {
-                    item.freeUntil = deadline
-                }
-            }
-        }
+        let batch = plan(parsedList, existing: store.codes, keepDuplicates: keepDuplicates)
+        return commit(batch, rawText: rawText, into: store, onSaved: onSaved, onFailed: onFailed)
+    }
+
+    @discardableResult
+    static func commit(_ batch: ImportPlan, rawText: String, into store: PickupStore,
+                       onSaved: ((Int) -> Void)? = nil, onFailed: (() -> Void)? = nil) -> Int {
         var newItems: [PickupCode] = []
-        let candidates = keepDuplicates ? parsedList : newCandidates(parsedList, existing: store.codes)
-        for parsed in candidates {
+        for parsed in batch.additions {
             let ownRawText = UserDefaults.standard.object(forKey: "privacy.saveSMS") as? Bool == false
                 ? "" : parsed.rawText
             newItems.append(PickupCode(code: parsed.code,
@@ -183,9 +214,9 @@ enum AutoImport {
                                        note: parsed.note,
                                        rawText: ownRawText, freeUntil: parsed.freeUntil, aiParsed: parsed.aiParsed))
         }
-        let count = newItems.count
+        let count = batch.count
         guard count > 0 else { return 0 }
-        store.insert(contentsOf: newItems, onSaved: {
+        store.insert(contentsOf: newItems, replacements: batch.updates, onSaved: {
             if !rawText.isEmpty { markImported(fingerprint: fingerprint(of: rawText)) }
             onSaved?(count)
         }, onFailed: onFailed)
@@ -212,11 +243,12 @@ enum AutoImport {
 
     @MainActor
     static func importInBackground(text: String, store: PickupStore,
+                                   providers: AIParser.Providers? = nil,
                                    sync: ([PickupCode]) async -> Void) async -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "未识别到取件码" }
         // 规则优先，解析不出时 AI 兜底（本机优先，云端需用户开启）
-        let parsed = await AIParser.parseWithFallback(text, channel: "后台导入")
+        let parsed = await AIParser.parseWithFallback(text, channel: "后台导入", providers: providers)
         guard !parsed.isEmpty else { return "未识别到取件码" }
         guard !store.needsRecovery else {
             return "取件通数据待恢复，请解锁后打开取件通按提示恢复，再重新导入"
@@ -226,10 +258,10 @@ enum AutoImport {
             store.retrySave()
             guard await store.waitForWrites() else { return "取件码尚未保存，请检查存储空间后重试" }
         }
-        let candidates = reviewCandidates(parsed, existing: store.codes)
+        let batch = plan(parsed, existing: store.codes, background: true)
+        let candidates = batch.additions
         let ambiguous = newCandidates(candidates, existing: store.codes).count < candidates.count
-        // 只在承运商或尾号明确不同时保留同码包裹，完全相同的短信仍去重。
-        let inserted = insert(candidates, rawText: text, into: store, keepDuplicates: ambiguous)
+        let inserted = commit(batch, rawText: text, into: store)
         guard await store.waitForWrites() else {
             return "识别到取件码，但保存失败，请解锁后打开取件通重试"
         }
@@ -239,7 +271,12 @@ enum AutoImport {
             return "识别到的取件码都已在列表中，未重复导入"
         }
         let aiCount = candidates.filter(\.aiParsed).count
-        return "已导入 \(inserted) 个取件码" + (aiCount > 0 ? "，其中 \(aiCount) 个由 AI 解析" : "") + (ambiguous ? "，含同码包裹，请核对" : "")
+        var messages: [String] = []
+        if !candidates.isEmpty { messages.append("已导入 \(candidates.count) 个取件码") }
+        if aiCount > 0 { messages.append("其中 \(aiCount) 个由 AI 解析") }
+        if !batch.updates.isEmpty { messages.append("已更新 \(batch.updates.count) 件待取提醒") }
+        if ambiguous { messages.append("含同码包裹，请核对") }
+        return messages.joined(separator: "，")
     }
 
     // MARK: - URL scheme 导入

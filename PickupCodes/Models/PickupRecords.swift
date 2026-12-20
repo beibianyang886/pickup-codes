@@ -138,6 +138,23 @@ struct PickupResults {
         let key: String
         let station: String
         var items: [PickupCode]
+
+        /// 到站时展开当前驿站的所有待取件，不沿用搜索过滤条件。
+        func expanded(in codes: [PickupCode], aliases: StationAliases, order: PickupOrder) -> StationGroup {
+            let all = codes.lazy.filter { !$0.isPickedUp }.map(aliases.projected)
+                .filter { $0.stationGroupKey == key }.sorted(by: order.precedes)
+            return StationGroup(key: key, station: station, items: all)
+        }
+
+        /// 固定本次取件范围，手动翻到中间后也能回绕到前面的未取件。
+        func nextPending(after page: Int, pending: Set<UUID>) -> Int? {
+            guard items.indices.contains(page) else { return nil }
+            for step in 1..<items.count {
+                let next = (page + step) % items.count
+                if pending.contains(items[next].uuid) { return next }
+            }
+            return nil
+        }
     }
 
     private(set) var groups: [StationGroup] = []

@@ -34,7 +34,7 @@ struct ImportReviewView: View {
             var item = draft
             item.code = draft.code.trimmingCharacters(in: .whitespacesAndNewlines)
             item.station = draft.station.trimmingCharacters(in: .whitespacesAndNewlines)
-            if item.code != batch.items[index].code { item.rawText = "" }
+            if item.code != batch.items[index].code { item.rawText = ""; item.aiParsed = false }
             return item
         }
     }
@@ -45,8 +45,12 @@ struct ImportReviewView: View {
             guard selected.contains(index), !items[index].code.isEmpty, items[index].code.count <= 32 else { return nil }
             return items[index]
         }
-        let unique = AutoImport.newCandidates(chosen, existing: store.codes)
-        let fresh = keepDuplicates ? chosen : unique
+        let standard = AutoImport.plan(chosen, existing: store.codes)
+        let plan = keepDuplicates ? AutoImport.ImportPlan(additions: chosen) : standard
+        let aiCount = plan.additions.filter(\.aiParsed).count
+        let updating = Set(plan.updates.values.map {
+            AutoImport.duplicateKey(code: $0.code, station: $0.station)
+        })
         let groups = Dictionary(grouping: chosen) { AutoImport.duplicateKey(code: $0.code, station: $0.station) }
         let existing = Set(store.codes.lazy.filter { !$0.isPickedUp }.map {
             AutoImport.duplicateKey(code: $0.code, station: $0.station)
@@ -54,7 +58,17 @@ struct ImportReviewView: View {
         return NavigationStack {
             List {
                 Section {
-                    Text("已选 \(chosen.count) 条有效记录，可新增 \(fresh.count) 条\(chosen.contains(where: \.aiParsed) ? "，其中 \(chosen.filter(\.aiParsed).count) 条由 AI 解析" : "")。无效的记录会跳过。")
+                    Text("已选 \(chosen.count) 条有效记录 · 新增 \(plan.additions.count) 件 · 更新 \(plan.updates.count) 件")
+                        .font(.subheadline.bold())
+                    if aiCount > 0 {
+                        Label("新增包裹中有 \(aiCount) 件由 AI 解析，请核对取件码和站名。", systemImage: "sparkles")
+                            .font(.callout)
+                    }
+                    if selected.count > chosen.count {
+                        Text("有 \(selected.count - chosen.count) 条取件码无效，保存时将跳过。")
+                            .foregroundStyle(.orange)
+                    }
+                    Text("仅保存已勾选的有效记录")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     HStack {
@@ -64,9 +78,9 @@ struct ImportReviewView: View {
                     }
                     .buttonStyle(.borderless)
                     .font(.subheadline)
-                    if chosen.count > unique.count {
+                    if chosen.count > standard.additions.count {
                         Toggle("保留勾选的同码同站记录", isOn: $keepDuplicates)
-                        Text("默认跳过重复项。若快递公司或尾号不同，请核对后再开启。")
+                        Text("默认跳过重复项，并更新可确认的滞留提醒。开启后将全部另存为新件。")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -94,6 +108,9 @@ struct ImportReviewView: View {
                         }
                         if item.code.isEmpty || item.code.count > 32 {
                             Text("请填写 1 到 32 位取件码").foregroundStyle(.red)
+                        } else if updating.contains(key) {
+                            Label("将更新已有包裹的提醒，保留原取件码", systemImage: "clock.arrow.circlepath")
+                                .foregroundStyle(AppPalette.accent)
                         } else if existing.contains(key) {
                             Label("待取列表已有同码同站记录", systemImage: "exclamationmark.circle")
                                 .foregroundStyle(.orange)
@@ -124,21 +141,22 @@ struct ImportReviewView: View {
                     if unsavedCount > 0 {
                         Button("重试保存") { retry() }
                     } else {
-                        Button("导入 \(fresh.count) 条") {
-                            let source = fresh.count == items.count ? batch.source : ""
+                        Button("保存 \(plan.count) 件") {
+                            // 核对过程中可能有快捷指令同时写入，点击时以最新记录重新计算。
+                            let current = AutoImport.plan(chosen, existing: store.codes, keepDuplicates: keepDuplicates)
+                            guard current.count > 0 else { return }
+                            let source = current.count == items.count ? batch.source : ""
                             saving = true
-                            let inserted = AutoImport.insert(fresh, rawText: source, into: store,
-                                                            keepDuplicates: keepDuplicates,
+                            AutoImport.commit(current, rawText: source, into: store,
                                                             onSaved: finish,
                                                             onFailed: {
                                                                 saving = false
-                                                                unsavedCount = fresh.count
+                                                                unsavedCount = current.count
                                                                 pendingSource = source
                                                                 saveFailed = true
                                                             })
-                            if inserted == 0 { saving = false }
                         }
-                        .disabled(fresh.isEmpty)
+                        .disabled(plan.count == 0)
                     }
                 }
             }

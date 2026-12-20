@@ -26,17 +26,27 @@ struct CustomRules {
         set { UserDefaults.standard.set(newValue, forKey: blocklistKey) }
     }
 
-    private let mappings: [Rule]
+    private let general: [Rule]
+    private let personal: [Rule]
     private let blocked: [String]
 
     init() {
-        mappings = CustomRules.rules.filter { !$0.keyword.isEmpty }
-        blocked = CustomRules.blocklist.filter { !$0.isEmpty }
+        self.init(mappings: Self.rules.filter { !$0.keyword.isEmpty },
+                  blocked: Self.blocklist.filter { !$0.isEmpty })
     }
 
     private init(mappings: [Rule], blocked: [String]) {
-        self.mappings = mappings
         self.blocked = blocked
+        general = mappings.filter(Self.isPreset)
+        personal = mappings.filter { !Self.isPreset($0) }
+    }
+
+    // 分享口令导入后会获得新 UUID，按规则内容区分内置与自建映射。
+    private static let defaultsByKeyword = Dictionary(uniqueKeysWithValues: presetRules.map { ($0.keyword, $0) })
+
+    static func isPreset(_ rule: Rule) -> Bool {
+        guard let preset = defaultsByKeyword[rule.keyword] else { return false }
+        return preset.station == rule.station && preset.platform == rule.platform
     }
 
     /// 不带任何自定义规则的空规则集（识别测试对照用）。
@@ -45,34 +55,45 @@ struct CustomRules {
     /// 识别测试的可解释说明：命中了哪些屏蔽词/关键词规则。
     func explain(_ text: String) -> [String] {
         var lines: [String] = []
-        for word in blocked where text.contains(word) {
+        for word in blocked where !PickupCodeParser.credentialWords.contains(word) && text.contains(word) {
             lines.append("被屏蔽词「\(word)」拦截")
         }
-        for rule in mappings where text.contains(rule.keyword) {
+        for rule in general + personal where text.contains(rule.keyword) {
             var target = rule.station.isEmpty ? "" : "驿站 \(rule.station)"
             if !rule.platform.isEmpty {
                 target += (target.isEmpty ? "" : " · ") + "平台 \(rule.platform)"
             }
-            lines.append("命中规则「\(rule.keyword)」→ \(target)")
+            lines.append("\(Self.isPreset(rule) ? "通用候选" : "自建规则")「\(rule.keyword)」→ \(target)")
         }
         return lines
     }
 
     /// 凭据词不整条拦截：解析器已单独抑制验证码数字，整条拦截会
     /// 把同短信里的真取件码一起误杀（如京东短信附带验证码）。
-    private static let credentialWords = ["验证码", "动态密码", "动态口令",
-                                          "安全码", "校验码", "一次性密码", "登录码"]
-
     func blocks(_ text: String) -> Bool {
         blocked.contains {
-            !Self.credentialWords.contains($0) && text.contains($0)
+            !PickupCodeParser.credentialWords.contains($0) && text.contains($0)
         }
     }
 
     func apply(_ pickup: ParsedPickup) -> ParsedPickup? {
         guard !blocks(pickup.rawText), !blocked.contains(pickup.code) else { return nil }
         var item = pickup
-        for rule in mappings where item.rawText.contains(rule.keyword) {
+        // 只给缺失或仅有品牌的网点补全名称，避免东、西门被折叠成同一站。
+        for rule in general where item.rawText.contains(rule.keyword) {
+            if !rule.station.isEmpty && (item.station.isEmpty || item.station == rule.keyword ||
+                ["快递柜", "自提柜", "驿站", "代收点", "快递超市"].contains(item.station)) {
+                item.station = rule.station
+            }
+            guard let platform = PickupPlatform(rawValue: rule.platform) else { continue }
+            if Self.brandKeys.contains(rule.keyword) || Self.carrierKeys.contains(rule.keyword) {
+                if item.platform == .sms { item.platform = platform }
+            } else {
+                item.platform = platform
+            }
+        }
+        // 用户自定义关键词始终有最终决定权，不受更新顺序影响。
+        for rule in personal where item.rawText.contains(rule.keyword) {
             if !rule.station.isEmpty { item.station = rule.station }
             if let platform = PickupPlatform(rawValue: rule.platform) { item.platform = platform }
         }
@@ -81,9 +102,14 @@ struct CustomRules {
 
     // MARK: - 通用预置规则
 
+    private static let brandKeys: Set<String> = ["多多驿站", "菜鸟驿站", "京东派", "京东驿站", "喵站", "菜鸟乡村"]
+    private static let carrierKeys: Set<String> = [
+        "顺丰", "中通快递", "圆通速递", "申通快递", "韵达快递", "极兔速递",
+        "德邦快递", "邮政快递", "EMS", "京东快递", "京东物流"
+    ]
+
     /// 通用规则包：常见驿站品牌与平台归类、营销短信屏蔽词。
-    /// 顺序即优先级（后命中覆盖先命中）：驿站品牌在前，
-    /// 短信明写的平台名在后，避免「菜鸟驿站的拼多多包裹」归错平台。
+    /// 驿站和物流品牌仅做兜底，明写的购物平台优先。
     static let presetRules: [Rule] = [
         .init(keyword: "多多驿站", station: "", platform: "拼多多"),
         .init(keyword: "菜鸟驿站", station: "", platform: "淘宝/菜鸟"),
@@ -140,17 +166,15 @@ struct CustomRules {
     /// 旧版规则包带入、会误杀取件短信的屏蔽词，重新导入时自动清掉。
     static let riskyBlocklist = ["退订", "优惠券"]
 
-    /// 一键导入通用规则：与现有规则合并去重，返回新增条数。
+    /// 更新同名规则，保留个人屏蔽词，移除旧规则包中已废弃的误伤词。
     @discardableResult
-    /// 一键导入/更新通用规则：同关键词的旧规则被通用包覆盖（旧版本
-    /// 规则残留会导致归类异常），屏蔽词重置为通用包；用户自建的
-    /// 其他关键词规则保留。返回（覆盖/新增规则数，屏蔽词数）。
     static func importPreset() -> (rules: Int, blocked: Int) {
         let presetKeywords = Set(presetRules.map(\.keyword))
         var merged = rules.filter { !presetKeywords.contains($0.keyword) }
         merged += presetRules
         rules = merged
-        blocklist = presetBlocklist
+        let extra = blocklist.filter { !presetBlocklist.contains($0) && !riskyBlocklist.contains($0) }
+        blocklist = presetBlocklist + extra
         return (presetRules.count, presetBlocklist.count)
     }
 

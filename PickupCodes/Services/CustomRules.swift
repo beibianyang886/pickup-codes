@@ -56,7 +56,8 @@ struct CustomRules {
     func explain(_ text: String) -> [String] {
         var lines: [String] = []
         for word in blocked where !PickupCodeParser.credentialWords.contains(word) && text.contains(word) {
-            lines.append("被屏蔽词「\(word)」拦截")
+            lines.append(blocks(text) ? "被屏蔽词「\(word)」拦截"
+                                       : "命中屏蔽词「\(word)」，但有到站语境已放行")
         }
         for rule in general + personal where text.contains(rule.keyword) {
             var target = rule.station.isEmpty ? "" : "驿站 \(rule.station)"
@@ -71,9 +72,22 @@ struct CustomRules {
     /// 凭据词不整条拦截：解析器已单独抑制验证码数字，整条拦截会
     /// 把同短信里的真取件码一起误杀（如京东短信附带验证码）。
     func blocks(_ text: String) -> Bool {
-        blocked.contains {
+        let hits = blocked.filter {
             !PickupCodeParser.credentialWords.contains($0) && text.contains($0)
         }
+        guard !hits.isEmpty else { return false }
+        // 豁免只针对通用包营销词；用户自加屏蔽词始终生效。
+        guard hits.allSatisfy({ Self.presetBlocklist.contains($0) }) else { return true }
+        // 正规取件短信常在尾巴夹带营销文案（免费领取环保袋、积分兑换、
+        // 限时秒杀专场），与「退订回T/优惠券」同理不能整条误杀：
+        // 有明确到站语境 + 取件码标签时放行，纯营销短信仍拦截。
+        let arrival = ["已到站", "已存入", "已入柜", "已放入", "已暂存", "已入库",
+                       "驿站", "快递柜", "代收点", "丰巢", "妈妈驿站", "兔喜", "京东派"]
+        let label = ["取件码", "提货码", "开柜码", "自提码", "取货码", "取件密码", "开柜密码"]
+        if arrival.contains(where: text.contains), label.contains(where: text.contains) {
+            return false
+        }
+        return true
     }
 
     func apply(_ pickup: ParsedPickup) -> ParsedPickup? {

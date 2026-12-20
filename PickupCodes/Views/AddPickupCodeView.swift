@@ -50,6 +50,8 @@ struct AddPickupCodeView: View {
                     TextField("取件码（必填）", text: $code)
                         .font(.system(.body, design: .monospaced))
                         .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.asciiCapable)
                     if code.trimmingCharacters(in: .whitespacesAndNewlines).count > 32 {
                         Text("取件码最多 32 位，请核对").font(.caption).foregroundStyle(.red)
                     }

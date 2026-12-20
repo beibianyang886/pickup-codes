@@ -190,7 +190,9 @@ struct PickupResults {
                         return field.range(of: word, options: [.caseInsensitive, .widthInsensitive]) != nil
                     }
                     if contains(item.code) || contains(item.station) || (!aliases.names.isEmpty && contains(aliases.name(item.station))) || contains(item.carrier)
-                        || contains(item.platformRaw) || contains(item.note) { return true }
+                        || contains(item.platformRaw) || contains(item.note)
+                        || (item.station.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            && item.platform == .other && contains("短信")) { return true }
                     guard !compact.isEmpty, compact.contains(where: \.isNumber) else { return false }
                     return item.code.filter { !"-－−‐‑–—".contains($0) }
                         .range(of: compact, options: [.caseInsensitive, .widthInsensitive]) != nil
@@ -308,9 +310,10 @@ struct PickupReminder {
             }
             if let deadline = item.freeUntil, deadlineMinutes > 0 {
                 let warning = deadline.addingTimeInterval(-Double(deadlineMinutes * 60))
-                if warning > now {
+                // 稍后提醒期间不响免费期提醒，与 24/48h 档位口径一致。
+                if warning > now, warning > (item.snoozedUntil ?? .distantPast) {
                     scheduled.append(Self(item: item, hours: -1, date: warning))
-                } else if deadline > now {
+                } else if deadline > now, deadline > (item.snoozedUntil ?? .distantPast) {
                     scheduled.append(Self(item: item, hours: -2, date: deadline))
                 }
             }

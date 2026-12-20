@@ -247,12 +247,14 @@ enum AutoImport {
                                    sync: ([PickupCode]) async -> Void) async -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "未识别到取件码" }
-        // 规则优先，解析不出时 AI 兜底（本机优先，云端需用户开启）
-        let parsed = await AIParser.parseWithFallback(text, channel: "后台导入", providers: providers)
-        guard !parsed.isEmpty else { return "未识别到取件码" }
+        // 恢复状态与长度先查，避免数据待恢复时仍把短信发云端 AI。
         guard !store.needsRecovery else {
             return "取件通数据待恢复，请解锁后打开取件通按提示恢复，再重新导入"
         }
+        let input = String(trimmed.prefix(20000))
+        // 规则优先，解析不出时 AI 兜底（本机优先，云端需用户开启）
+        let parsed = await AIParser.parseWithFallback(input, channel: "后台导入", providers: providers)
+        guard !parsed.isEmpty else { return "未识别到取件码" }
         // 重放同一短信先确认之前的写入。失败时重写现有快照，避免重复插入或误报成功。
         if !store.readyToSync, !(await store.waitForWrites()) {
             store.retrySave()

@@ -179,9 +179,16 @@ enum AIParser {
 
     /// 把验证码/动态密码等凭据数字打码，AI 只看到上下文看不到凭据。
     static func redactingCredentials(_ text: String) -> String {
-        text.replacingOccurrences(
-            of: #"(?:验证码|动态密码|动态口令|动态码|安全码|一次性密码|登录码|支付密码|校验码)[为是：:\s]*[0-9０-９]{4,8}(?=$|[\s，,。；;！!？?、】）\p{Han}])(?![\s，,、]+[0-9０-９Ａ-Ｚａ-ｚA-Za-z])"#,
+        // 连续数字、字母数字混合（AB1234）、空格分组数字（123 456）三种凭据形态都打码；
+        // 打不掉的形态由 looksLikePickupText 的凭据词检查整段拦下，不外发。
+        let word = #"(?:验证码|动态密码|动态口令|动态码|安全码|一次性密码|登录码|支付密码|校验码|认证码|短信口令)"#
+        var result = text.replacingOccurrences(
+            of: word + #"[为是：:\s]*[0-9０-９Ａ-Ｚａ-ｚA-Za-z]{4,10}(?=$|[\s，,。；;！!？?、】）\p{Han}])(?![\s，,、]+[0-9０-９Ａ-Ｚａ-ｚA-Za-z])"#,
             with: "凭据已隐藏", options: .regularExpression)
+        result = result.replacingOccurrences(
+            of: word + #"[为是：:\s]*[0-9０-９]{2,4}(?:[ ][0-9０-９]{2,4}){1,3}(?=$|[\s，,。；;！!？?、】）\p{Han}])"#,
+            with: "凭据已隐藏", options: .regularExpression)
+        return result
     }
 
     /// 多条短信一起交给模型时，只保留能定位到唯一一条原文的结果。

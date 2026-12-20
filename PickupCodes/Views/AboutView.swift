@@ -253,6 +253,7 @@ struct AboutView: View {
                 Spacer()
                 Toggle("", isOn: $reminderEnabled)
                     .labelsHidden()
+                    .accessibilityLabel("超时提醒与灵动岛")
                     .tint(AppPalette.accent)
                     .onChangeCompat(of: reminderEnabled) { _ in
                         if store.readyToSync { ReminderService.sync(codes: codes) }

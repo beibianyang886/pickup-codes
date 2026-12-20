@@ -57,8 +57,17 @@ enum ReminderService {
             hasher.combine(item.createdAt)
         }
         let signature = hasher.finalize()
-        if signature != lastSyncSignature, syncWidgetSnapshot(codes: codes) {
-            lastSyncSignature = signature
+        if signature != lastSyncSignature {
+            if syncWidgetSnapshot(codes: codes) { lastSyncSignature = signature }
+        } else {
+            // 快照被外部扣错/清掉时自愈：回读比对，不一致强制重写。
+            let pending = codes.filter { !$0.isPickedUp }
+            let snapshot = WidgetSnapshot.load()
+            if snapshot.pendingCount != pending.count
+                || snapshot.items.map(\.id) != pending.sorted(by: { $0.createdAt > $1.createdAt })
+                    .prefix(12).map({ $0.uuid.uuidString }) {
+                _ = syncWidgetSnapshot(codes: codes)
+            }
         }
         #endif
 

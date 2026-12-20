@@ -210,6 +210,38 @@ enum RecognitionFlowTests {
         check(group.expanded(in: [], aliases: aliases, order: .oldest).items.isEmpty, "旧筛选结果不展示已删除记录")
         let reimport = ParsedPickup(code: third.code, station: third.station)
         check(AutoImport.plan([reimport], existing: reopened.codes).count == 1, "已取后可重用同码")
+        // 2026-12-20 模拟用户审计修复回归
+        for tail in ["凭码可免费领取环保袋一个", "积分兑换好礼活动进行中", "限时秒杀专场别错过"] {
+            check(PickupCodeParser.parseAll("【菜鸟驿站】包裹已到站，取件码7-7-3344，" + tail).map(\.code) == ["7-7-3344"],
+                  "屏蔽词营销尾巴不误杀 \(tail)")
+        }
+        check(PickupCodeParser.parseAll("包裹已到驿站【取件码-12-3-4567】请凭码领取").map(\.code) == ["12-3-4567"],
+              "括号码标签连字符")
+        check(!AIParser.redactingCredentials("动态密码：123 456，包裹已到").contains("123"),
+              "空格分组凭据遮盖")
+        check(!AIParser.redactingCredentials("验证码AB1234请勿泄露，包裹已到").contains("AB1234"),
+              "字母数字凭据遮盖")
+        let cal = Calendar(identifier: .gregorian)
+        let noon = cal.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 12))!
+        check(LockerDeadline.detect("免费保管至明天上午9点", now: noon, calendar: cal)
+              == cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 9)),
+              "免费期明天上午")
+        check(LockerDeadline.detect("免费保管至今晚22点", now: noon, calendar: cal)
+              == cal.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 22)),
+              "免费期今晚")
+        check(LockerDeadline.detect("免费保管至明天晚上9点", now: noon, calendar: cal)
+              == cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 21)),
+              "免费期明天晚上")
+        let smsGroup = PickupCode(code: "9-9-0001", station: "", platform: .other)
+        check(PickupResults([smsGroup], query: "短信", status: .all, platform: nil).count == 1,
+              "搜索短信组标签")
+        var snoozed = PickupCode(code: "9-9-0002", station: "东门店",
+                                 freeUntil: noon.addingTimeInterval(3600))
+        snoozed.snoozedUntil = noon.addingTimeInterval(7200)
+        check(PickupReminder.plan([snoozed], now: noon, limit: 10).allSatisfy { $0.hours >= 0 },
+              "稍后提醒抑制免费期提醒")
+        let phoneLike = PickupCode(code: "13800138000", station: "东门店")
+        check(PickupShare([phoneLike]).text.contains("13800138000"), "分享不脱敏取件码")
         for failure in failures { print("失败 \(failure)") }
         print("新增检查合计 \(count - failures.count)/\(count)")
         if !failures.isEmpty { exit(1) }

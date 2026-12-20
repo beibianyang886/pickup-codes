@@ -85,17 +85,24 @@ enum LockerDeadline {
         return date
     }
 
-    /// 「免费保管至明天18:00」「后天 9:30 前免费」等相对日写法，按导入时刻换算。
+    /// 「免费保管至明天18:00」「明天上午9点」「今晚22点」等相对日写法，按导入时刻换算。
     private static func relativeDayDeadline(_ input: String, now: Date, calendar: Calendar) -> Date? {
-        let pattern = #"(?:免费(?:保管|存放|保存|寄存)?(?:期)?(?:截止至|截至|截止|至|到)?[为是: ]*)(今天|今日|明天|明日|后天)\s*(\d{1,2}):(\d{2})(?!\d)"#
+        let pattern = #"(?:免费(?:保管|存放|保存|寄存)?(?:期)?(?:截止至|截至|截止|至|到)?[为是: ]*)(今天|今日|今晚|明天|明日|明早|后天)\s*(上午|下午|晚上|晚|中午)?\s*(\d{1,2})(?:[:：](\d{2})|[点时](\d{1,2})?分?)(?!\d)"#
         guard let re = try? NSRegularExpression(pattern: pattern),
               let match = re.firstMatch(in: input, range: NSRange(input.startIndex..., in: input)),
               let dayRange = Range(match.range(at: 1), in: input),
-              let hourRange = Range(match.range(at: 2), in: input),
-              let minuteRange = Range(match.range(at: 3), in: input),
-              let hour = Int(input[hourRange]), let minute = Int(input[minuteRange]),
-              (0...23).contains(hour), (0...59).contains(minute) else { return nil }
-        let offset = ["今天": 0, "今日": 0, "明天": 1, "明日": 1, "后天": 2][String(input[dayRange])] ?? 0
+              let hourRange = Range(match.range(at: 3), in: input),
+              var hour = Int(input[hourRange]) else { return nil }
+        let minuteText = Range(match.range(at: 4), in: input).map { String(input[$0]) }
+            ?? Range(match.range(at: 5), in: input).map { String(input[$0]) }
+        let minute = minuteText.flatMap(Int.init) ?? 0
+        // 下午/晚上/今晚的 1–11 点按 13–23 点理解；上午/明早保持原值。
+        let period = Range(match.range(at: 2), in: input).map { String(input[$0]) }
+        let dayWord = String(input[dayRange])
+        if (period == "下午" || period == "晚上" || period == "晚" || dayWord == "今晚"),
+           (1...11).contains(hour) { hour += 12 }
+        guard (0...23).contains(hour), (0...59).contains(minute) else { return nil }
+        let offset = ["今天": 0, "今日": 0, "今晚": 0, "明天": 1, "明日": 1, "明早": 1, "后天": 2][dayWord] ?? 0
         guard let day = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: now)),
               let date = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day),
               date >= now.addingTimeInterval(-86400) else { return nil }
@@ -128,7 +135,10 @@ struct PickupShare: Identifiable {
         return labels.compactMap { label -> String? in
             guard let rows = groups[label], let first = rows.first else { return nil }
             let title = Self.safe(first.station.isEmpty ? first.platformRaw : first.station)
-            let codes = rows.map { [Self.safe($0.carrier), Self.safe($0.code)].filter { !$0.isEmpty }.joined(separator: "  ") }
+            // 取件码本身不做手机号脱敏（11 位码会被误伤），只去换行。
+            let codes = rows.map { [Self.safe($0.carrier),
+                                    $0.code.split(whereSeparator: \.isNewline).joined(separator: " ")]
+                .filter { !$0.isEmpty }.joined(separator: "  ") }
             return "\(title) · \(rows.count) 件\n" + codes.joined(separator: "\n")
         }.joined(separator: "\n\n")
     }

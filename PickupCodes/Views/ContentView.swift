@@ -139,6 +139,7 @@ struct ContentView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .glassCard(cornerRadius: 999)
+                    .allowsHitTesting(false)
                     .padding(.top, 8)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }

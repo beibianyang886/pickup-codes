@@ -128,8 +128,12 @@ extension WidgetShared {
         defaults.set(queue, forKey: pickedQueueKey)
         // 立刻从快照移除，小组件马上刷新
         var snapshot = WidgetSnapshot.load()
+        let before = snapshot.items.count
         snapshot.items.removeAll { $0.id == id }
-        snapshot.pendingCount = max(0, snapshot.pendingCount - 1)
+        // 快照里没有这条（已过期）时不扣数，避免待取计数漂移。
+        if snapshot.items.count < before {
+            snapshot.pendingCount = max(0, snapshot.pendingCount - 1)
+        }
         snapshot.updatedAt = Date()
         _ = snapshot.save()
         WidgetCenter.shared.reloadAllTimelines()

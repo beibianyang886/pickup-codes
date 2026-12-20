@@ -497,12 +497,15 @@ struct PickupCodeListView: View {
                 .autocorrectionDisabled()
                 .submitLabel(.search)
                 .focused($searchFocused)
+                .onSubmit { searchFocused = false }
             if !searchText.isEmpty {
                 Button {
                     searchText = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("清除搜索")
@@ -514,6 +517,8 @@ struct PickupCodeListView: View {
                 }
                 .font(.subheadline)
                 .foregroundStyle(AppPalette.accent)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
                 .buttonStyle(.plain)
             }
         }
@@ -563,7 +568,7 @@ struct PickupCodeListView: View {
             Text(title)
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 12)
-                .padding(.vertical, 11)
+                .padding(.vertical, 13)
                 .foregroundStyle(Color.primary)
                 .background(selected ? AppPalette.accent.opacity(0.18) : AppPalette.badge,
                             in: Capsule())
@@ -854,13 +859,11 @@ struct PickupCodeListView: View {
             AutoImport.markClipboardChecked()
             DispatchQueue.global(qos: .userInitiated).async {
                 let fingerprint = AutoImport.fingerprint(of: text)
-                guard !AutoImport.isImported(fingerprint: fingerprint),
-                      !AutoImport.isDismissed(fingerprint: fingerprint) else { return }
+                guard !AutoImport.isDismissed(fingerprint: fingerprint) else { return }
                 Task { @MainActor in
                 let parsed = await AIParser.parseWithFallback(text, channel: "剪贴板")
                 do {
                     guard UIPasteboard.general.changeCount == count,
-                          !AutoImport.isImported(fingerprint: fingerprint),
                           !AutoImport.isDismissed(fingerprint: fingerprint) else { return }
                     let fresh = AutoImport.reviewCandidates(parsed, existing: codes, includeUpdates: true)
                     withAnimation(reduceMotion ? nil : .pickupSpring) {

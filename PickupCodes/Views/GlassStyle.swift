@@ -196,10 +196,11 @@ struct ChristmasStars: View {
     }()
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: isLegacyIOS16 ? 1.0 / 15.0 : 1.0 / 30.0, paused: reduceMotion)) { timeline in
             Canvas { context, size in
                 let time = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
-                for flake in Self.flakes {
+                // iOS 16 性能档减片，避免全屏 Canvas 与列表滚动抢帧。
+                for flake in Self.flakes.prefix(isLegacyIOS16 ? 36 : 90) {
                     let travel = (time * flake.speed + flake.phase * 120)
                         .truncatingRemainder(dividingBy: size.height + 40)
                     let y = travel - 20
@@ -225,6 +226,7 @@ struct ChristmasStars: View {
             }
         }
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -339,6 +341,7 @@ struct ChristmasTabSnow: View {
         }
         .frame(height: 76)
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

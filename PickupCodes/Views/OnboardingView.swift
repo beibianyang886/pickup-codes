@@ -32,6 +32,7 @@ private let onboardSteps: [OnboardStep] = [
 struct OnboardingView: View {
     /// 完成/跳过时回调（由呈现方关闭并标记已看）
     var onFinish: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var page = 0
     private let totalPages = onboardSteps.count + 1 // 5 步 + 图片教程页
 
@@ -47,7 +48,7 @@ struct OnboardingView: View {
                     tutorialPage.tag(onboardSteps.count)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
-                .animation(.pickupSpring, value: page)
+                .animation(reduceMotion ? nil : .pickupSpring, value: page)
                 footer
             }
         }
@@ -62,6 +63,8 @@ struct OnboardingView: View {
                 Button("跳过") { finish() }
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
         }
         .padding(.horizontal, 20)
@@ -79,11 +82,11 @@ struct OnboardingView: View {
                         .frame(width: i == page ? 22 : 7, height: 7)
                 }
             }
-            .animation(.pickupSpring, value: page)
+            .animation(reduceMotion ? nil : .pickupSpring, value: page)
 
             Button {
                 if page < totalPages - 1 {
-                    withAnimation(.pickupSpring) { page += 1 }
+                    if reduceMotion { page += 1 } else { withAnimation(.pickupSpring) { page += 1 } }
                 } else {
                     finish()
                 }

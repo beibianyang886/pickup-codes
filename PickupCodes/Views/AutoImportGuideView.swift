@@ -164,7 +164,7 @@ struct AutoImportGuideView: View {
         Task { @MainActor in
             defer { recognizing = false }
             let parsed = await Task.detached(priority: .userInitiated) {
-                PickupCodeParser.parseAll(text)
+                await AIParser.parseWithFallback(text, channel: "引导页剪贴板")
             }.value
             guard !parsed.isEmpty else {
                 clipboardMessage = "剪贴板内容里没识别到取件码"

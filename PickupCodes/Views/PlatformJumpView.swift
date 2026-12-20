@@ -12,6 +12,7 @@ import SwiftUI
 /// 避免切换过渡中图标先闪没；TabView 预加载时
 /// 播掉的动画也不会影响真正点开时的重播。
 struct PlatformJumpView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 当前 Tab 是否选中（由 ContentView 的 selection 驱动）
     var isActive: Bool = false
 
@@ -57,7 +58,7 @@ struct PlatformJumpView: View {
 
                     }
                     .padding()
-                    .animation(.pickupSpring, value: lastJumpMessage)
+                    .animation(reduceMotion ? nil : .pickupSpring, value: lastJumpMessage)
                 }
                 .scrollEdgeFade()
             }
@@ -93,7 +94,7 @@ struct PlatformJumpView: View {
                     jumpFeedback += 1
                     Task {
                         let destination = await PlatformJump.open(target)
-                        withAnimation(.pickupSpring) {
+                        withAnimation(reduceMotion ? nil : .pickupSpring) {
                             switch destination {
                             case .app: lastJumpMessage = "已打开\(target.name)"
                             case .fallback: lastJumpMessage = "已打开备用入口，请在对应平台查看取件信息"

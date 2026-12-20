@@ -197,11 +197,12 @@ enum AIParser {
         let source = String(text.prefix(4000))
         let messages = PickupCodeParser.separateMessages(source) ?? [source]
         let verified = items.compactMap { item -> ParsedPickup? in
-            let matches = messages.filter { validate(item, in: $0) }
+            var candidate = item
+            candidate.code = normalizedCode(candidate.code)
+            let matches = messages.filter { validate(candidate, in: $0) }
             guard matches.count == 1 else { return nil }
-            var result = item
-            result.rawText = matches[0]
-            return result
+            candidate.rawText = matches[0]
+            return candidate
         }
         return PickupCodeParser.applyRules(rules, to: verified)
     }
@@ -220,7 +221,7 @@ enum AIParser {
 
     /// 与本地解析共用号码、日期和长度限制，避免从电话或运单中截取一段数字。
     static func validate(_ item: ParsedPickup, in text: String) -> Bool {
-        let code = item.code
+        let code = normalizedCode(item.code)
         guard code.count >= 4, PickupCodeParser.isValidCode(code),
               code.range(of: #"^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\z"#, options: .regularExpression) != nil else {
             return false
@@ -261,14 +262,39 @@ enum AIParser {
     规则：只提取真实取件码，验证码、手机号、订单号、金额、年份不是取件码；没有取件码时输出 {"items":[]}；字段不确定就留空字符串。
     """
 
+    /// 与本地解析统一码形态：去首尾空白、全角转半角、减号归一、大写、去掉首尾连字符。
+    /// 模型偶尔返回小写或全角码，必须和规则解析得到的码一致才能比对与入库。
+    static func normalizedCode(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: .widthInsensitive, locale: nil)
+            .replacingOccurrences(of: "[−‐‑–—]", with: "-", options: .regularExpression)
+            .replacingOccurrences(of: "\\s+", with: "", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "- "))
+            .uppercased()
+    }
+
+    /// 模型可能用别名描述平台，统一映射到 App 的枚举值。
+    private static func mappedPlatform(_ raw: String?) -> PickupPlatform {
+        let value = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: [.widthInsensitive, .caseInsensitive], locale: nil)
+        switch value {
+        case "淘宝", "菜鸟", "淘宝/菜鸟", "天猫", "taobao": return .taobao
+        case "拼多多", "多多", "pinduoduo": return .pinduoduo
+        case "京东", "jd": return .jd
+        case "抖音", "douyin": return .douyin
+        case "短信", "sms": return .sms
+        case "其他", "other": return .other
+        default: return .sms
+        }
+    }
+
     private static func map(_ result: AIResult, rawText: String) -> [ParsedPickup] {
         result.items.map { item in
             ParsedPickup(
-                code: item.code.trimmingCharacters(in: .whitespaces),
+                code: normalizedCode(item.code),
                 station: String((item.station ?? "").prefix(64)),
                 carrier: String((item.carrier ?? "").prefix(32)),
-                platform: ["淘宝", "菜鸟"].contains(item.platform ?? "") ? .taobao
-                    : PickupPlatform(rawValue: item.platform ?? "") ?? .sms,
+                platform: mappedPlatform(item.platform),
                 note: String((item.note ?? "").prefix(128)),
                 rawText: rawText)
         }

@@ -60,8 +60,8 @@ struct AboutView: View {
                     }
                     .padding(.horizontal, 20)
                     .padding(.vertical, 16)
-                    .animation(.pickupSpring, value: statusMessage)
-                    .animation(.pickupSpring, value: hasUpdate)
+                    .animation(reduceMotion ? nil : .pickupSpring, value: statusMessage)
+                    .animation(reduceMotion ? nil : .pickupSpring, value: hasUpdate)
                 }
                 .scrollEdgeFade()
             }
@@ -378,7 +378,7 @@ struct AboutView: View {
         }
         .padding(.horizontal, 20)
         .glassCard(cornerRadius: 28)
-        .animation(.pickupSpring, value: backupMessage)
+        .animation(reduceMotion ? nil : .pickupSpring, value: backupMessage)
     }
 
     /// 小组件快照诊断：回读 App Group 快照与实际待取数对比，
@@ -649,7 +649,7 @@ struct AboutView: View {
         }
         .padding(.horizontal, 20)
         .glassCard(cornerRadius: 28)
-        .animation(.pickupSpring, value: qqCopied)
+        .animation(reduceMotion ? nil : .pickupSpring, value: qqCopied)
     }
 
     // MARK: - 底部居中灰字

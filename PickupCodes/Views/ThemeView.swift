@@ -117,6 +117,7 @@ final class ThemeStore: ObservableObject {
 /// 软件主题页：强调色卡（模板样式：圆角色块 + 名称/副标题 +
 /// 右侧彩虹环色盘按钮，点开系统取色器网格/光谱/滑块）。
 struct ThemeView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var theme = ThemeStore.shared
 
     var body: some View {
@@ -129,7 +130,7 @@ struct ThemeView: View {
                     previewCard
                     if theme.isCustom {
                         Button("恢复默认") {
-                            withAnimation(.pickupSpring) {
+                            withAnimation(reduceMotion ? nil : .pickupSpring) {
                                 theme.resetToDefault()
                             }
                         }
@@ -212,7 +213,7 @@ struct ThemeView: View {
         }
         .padding(20)
         .glassCard(cornerRadius: 28)
-        .animation(.pickupSpring, value: theme.isCustom)
+        .animation(reduceMotion ? nil : .pickupSpring, value: theme.isCustom)
     }
 
     /// 效果预览：按钮 / 选中 chip / 图标随强调色即时变化

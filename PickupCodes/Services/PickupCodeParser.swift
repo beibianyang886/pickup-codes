@@ -48,11 +48,12 @@ enum PickupCodeParser {
 
     /// 驿站/网点关键词（长词在前，截取网点名用）
     private static let stationKeywords = [
-        "菜鸟驿站", "妈妈驿站", "多多驿站", "兔喜生活", "兔喜驿站", "小兵驿站",
-        "快宝驿站", "熊猫快收", "邻里驿站", "驿收发", "溪鸟驿站", "京东驿站", "京东派",
-        "快递超市", "丰巢快递柜", "丰巢柜", "蓝店", "代收点", "自提点",
-        "服务站", "快递柜", "自提柜", "智能柜", "包裹柜", "小卖部", "便利店",
-        "超市", "驿站"
+        "菜鸟驿站", "妈妈驿站", "多多驿站", "兔喜生活驿站", "兔喜生活", "兔喜驿站",
+        "小兵驿站", "快宝驿站", "熊猫快收", "邻里驿站", "驿收发", "溪鸟驿站",
+        "京东驿站", "京东派", "快递超市", "丰巢快递柜", "丰巢柜", "格格货栈",
+        "近邻宝", "康泰快递柜", "速递易", "收件宝", "递易", "喵站",
+        "蓝店", "代收点", "自提点", "服务站", "快递柜", "自提柜", "智能柜",
+        "包裹柜", "小卖部", "便利店", "超市", "驿站"
     ]
 
     /// 上下文关键词：裸格式（货架号式 8-2-3456、引号数字）必须有上下文才认，
@@ -117,15 +118,33 @@ enum PickupCodeParser {
             of: #"(?<=[0-9０-９A-Za-zＡ-Ｚａ-ｚ])\s*([-－−‐‑–—])\s*(?=[0-9０-９])"#,
             with: "$1", options: .regularExpression)
         let label = codeLabel
-        for (digits, replacement) in [(#"(\d{3})\s+(\d{3})"#, "$1$2$3"),
+        // 标签后 OCR 分组的纯数字码：6 位 3+3、8 位 4+4、2+2+4、2+2+2+2，
+        // 以及 2+2+2。先长后短，避免 8 位被截成 6 位。
+        for (digits, replacement) in [(#"(\d{3})[ \t]+(\d{3})[ \t]+(\d{3})"#, "$1$2$3$4"),
+                                      (#"(\d{2})[ \t]+(\d{2})[ \t]+(\d{2})[ \t]+(\d{2})"#, "$1$2$3$4$5"),
+                                      (#"(\d{2})[ \t]+(\d{2})[ \t]+(\d{4})"#, "$1$2$3$4"),
+                                      (#"(\d{4})[ \t]+(\d{4})"#, "$1$2$3"),
+                                      (#"(\d{3})[ \t]+(\d{3})"#, "$1$2$3"),
                                       (#"(\d{2})[ \t]+(\d{2})[ \t]+(\d{2})"#, "$1$2$3$4")] {
             joined = joined.replacingOccurrences(
-                of: label + digits + #"(?![\d\-:：])"#, with: replacement, options: .regularExpression)
+                of: label + digits + #"(?![\d\-:：]|[ \t]+\d)"#, with: replacement, options: .regularExpression)
+        }
+        // OCR 把 6 / 8 位纯数字逐位分开（「取件码 1 2 3 4 5 6」）。
+        for count in [8, 6] {
+            let units = Array(repeating: #"(\d)"#, count: count).joined(separator: "[ \t]+")
+            let replacement = "$1" + (2...count + 1).map { "$" + String($0) }.joined()
+            joined = joined.replacingOccurrences(
+                of: label + units + #"(?![\d\-:：]|[ \t]+\d)"#,
+                with: replacement, options: .regularExpression)
         }
         // 只拼明确标签后的 OCR 分隔码，保留原本紧凑的码和多行列表。
         joined = joined.replacingOccurrences(
             of: label + #"([A-Za-zＡ-Ｚａ-ｚ])[ \t]+(\d)[ \t]+(\d)[ \t]+(\d)[ \t]+(\d)(?![ \t]*[\d:：-])"#,
             with: "$1$2$3$4$5$6", options: .regularExpression)
+        // OCR 把字母前缀与数字分开（「取件码：JD 552108」「取件码 AB 1234」）。
+        joined = joined.replacingOccurrences(
+            of: label + #"([A-Za-zＡ-Ｚａ-ｚ]{1,3})[ \t]+(\d{4,8})(?![\d:：-])"#,
+            with: "$1$2$3", options: .regularExpression)
         // 仅接受标签后的逐位中文数字，不猜测“十、百”一类自然语言数量。
         for match in spokenCode.matches(in: joined, range: NSRange(joined.startIndex..., in: joined)).reversed() {
             guard let range = Range(match.range(at: 2), in: joined) else { continue }
@@ -699,15 +718,17 @@ enum PickupCodeParser {
             }
             return best?.name
         }
-        let present = carriers.filter { text.contains($0.keyword) }
+        let present = carriers.filter {
+            text.contains($0.keyword) && $0.name != "菜鸟" && $0.name != "丰巢"
+        }
         guard !present.isEmpty else { return "" }
         if let explicit = earliest(present,
                                    suffixes: ["包裹", "快递", "速运", "物流"]) {
             return explicit
         }
-        let nonBrand = present.filter { $0.name != "菜鸟" && $0.name != "丰巢" }
         // 驿站品牌不是快递公司，不兜底成 carrier，避免「菜鸟驿站·菜鸟」三重重复。
-        return earliest(nonBrand, suffixes: [""]) ?? ""
+        // 丰巢快递柜里的「丰巢快递」也不会被当成快递公司。
+        return earliest(present, suffixes: [""]) ?? ""
     }
 
     /// 平台识别：【抬头】优先（发件方最可信），正文关键词次之，
@@ -769,15 +790,18 @@ enum PickupCodeParser {
 
     private static let headerPattern = try! NSRegularExpression(pattern: "【([^】]{1,30})】")
     private static let notePattern = try! NSRegularExpression(pattern: "(?:手机尾号|尾号)\\s*([0-9]{4})(?![0-9])")
+    /// 「自提点：幸福路店」「代收点: 东门」这类 网点类型+冒号 的写法。
+    private static let pointLabelPattern = try! NSRegularExpression(
+        pattern: #"(?:自提点|代收点|提货点|取件点|驿站|网点)\s*[：:]\s*([^，。,；;：:\s]{2,20})"#)
     private static let namedDestination = try! NSRegularExpression(
-        pattern: #"(?:已到达|已到|已放入|已存入|投递至|送至|请到|前往)[【「]([^】」\n]{1,28}(?:驿站|柜|店|自提点|代收点|服务站|快递超市|兔喜生活))[】」]"#)
+        pattern: #"(?:已到达|到达|已到|已放入|放入|已存入|存入|已存放至|存放至|已存放于|存放于|已放至|放至|寄存至|寄存于|寄存在|投递至|送至|送达|请到|请前往|前往|到|在)[【「]([^】」\n]{1,28}(?:驿站|柜|店|自提点|代收点|服务站|快递超市|兔喜生活))[】」]"#)
     private static let branchPattern = try! NSRegularExpression(
         pattern: "(?:已到达|已到|送至|请到|放入|前往)【?([^，。,；;：:【】\\s]{1,20}(?:分店|门店|店))】?(?=[，。,；;\\s]|$)")
     private static let stationPatterns: [NSRegularExpression] = {
         let keywords = stationKeywords.joined(separator: "|")
         let patterns: [String] = [
-            // 已到达阳光小区菜鸟驿站 / 已放入丰巢快递柜 / 已存入快递柜 / 投递至蓝店
-            "(?:已到达|到达|已到|已放入|放入|已存入|存入|存放于|存放在|投递至|送至|送达|请到|前往|放到|放在|至|在|放)([^，。,；;：:【】]{0,24}?(?:\(keywords))(?:[（(][^）)]{1,16}[）)])?)",
+            // 已到达阳光小区菜鸟驿站 / 已放入丰巢快递柜 / 已存入快递柜 / 已存放至 / 投递至蓝店
+            "(?:已到达|到达|已到|已放入|放入|已存入|存入|已存放至|存放至|已存放于|存放于|已放至|放至|寄存至|寄存于|寄存在|投递至|已送至|送至|送达|已送达|请到|请前往|前往|放到|放在|存到|存于|至|在|放)([^，。,；;：:【】]{0,24}?(?:\(keywords))(?:[（(][^）)]{1,16}[）)])?)",
             // 【妈妈驿站XX店】发件人括号
             "【([^】]{2,26}?(?:驿站|快递柜|丰巢|代收|自提|蓝店|兔喜)[^】]{0,12})】",
             // 通用：XX菜鸟驿站
@@ -786,15 +810,117 @@ enum PickupCodeParser {
         return patterns.map { try! NSRegularExpression(pattern: $0) }
     }()
 
-    private static func extractStation(from text: String) -> String {
-        if let named = firstMatch(pattern: namedDestination, in: text) { return named }
-        // 同一品牌有多家门店，正文的明确地址优先于通用品牌抬头。
-        if let destination = firstMatch(pattern: stationPatterns[0], in: text),
-           !stationKeywords.contains(destination), !destination.contains("取件码"),
-           !destination.contains("包裹"), !destination.contains("您的") {
-            return destination.trimmingCharacters(in: .whitespaces)
+    /// 地址标签与句首动词不属于网点名。
+    private static let stationLabels = ["取件地址", "取件位置", "取件点", "驿站地址",
+                                        "收货地址", "地址", "位置", "网点", "站点"]
+    private static let stationPrefixes = ["您的包裹", "您的快递", "您的", "包裹", "快递", "快件",
+                                          "已存放至", "存放至", "已存放于", "存放于",
+                                          "已寄存至", "寄存至", "寄存在", "已放入", "放入",
+                                          "已存入", "存入", "投递至", "已送至", "送至",
+                                          "存放在", "放在", "已到达", "到达", "已到", "位于",
+                                          "放至", "存至", "投递", "放", "入"]
+
+    private static let sentenceMarkers = ["包裹", "快件", "您的", "已存入", "已放入",
+                                          "已存放", "已放至", "已到达", "已送至",
+                                          "请凭", "取件码", "取件密码"]
+
+    private static func cleanStation(_ raw: String) -> String {
+        var station = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 去掉「地址：」「取件地址：」等标签及分隔符（折叠后全角冒号可能已是半角）。
+        var strippedLabel = true
+        while strippedLabel {
+            strippedLabel = false
+            for label in stationLabels where station.hasPrefix(label) {
+                var rest = station.dropFirst(label.count)
+                while let first = rest.first,
+                      first == ":" || first == "：" || first.isWhitespace {
+                    rest = rest.dropFirst()
+                }
+                if rest.count >= 2 {
+                    station = String(rest)
+                    strippedLabel = true
+                    break
+                }
+            }
         }
-        if let branch = firstMatch(pattern: branchPattern, in: text) { return branch }
+        // 反复剥掉句首动词/残留词
+        var changed = true
+        while changed {
+            changed = false
+            for prefix in stationPrefixes
+            where station.hasPrefix(prefix) && station.count > prefix.count + 1 {
+                station = String(station.dropFirst(prefix.count))
+                changed = true
+            }
+        }
+        return station.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 只描述网点类型、不含品牌信息的泛词，不能单独当网点名。
+    private static let genericStationWords: Set<String> = [
+        "驿站", "快递柜", "代收点", "自提点", "服务站", "自提柜",
+        "智能柜", "包裹柜", "小卖部", "便利店", "超市", "快递超市"
+    ]
+
+    /// 命中范围是否位于【…】/「…」抬头或书名号内。
+    private static func isInsideBrackets(_ range: Range<String.Index>, in text: String) -> Bool {
+        var before = range.lowerBound
+        let after = range.upperBound
+        var hasOpen = false
+        var hasClose = false
+        if before > text.startIndex {
+            before = text.index(before: before)
+            let ch = text[before]
+            hasOpen = ch == "【" || ch == "「" || ch == "["
+        }
+        if after < text.endIndex {
+            let ch = text[after]
+            hasClose = ch == "】" || ch == "」" || ch == "]"
+        }
+        return hasOpen && hasClose
+    }
+
+    private static func usableStation(_ name: String) -> Bool {
+        // 营销/营业信息不是网点名（积分兑换驿站好礼、网点：营业时间…）
+        let junk = ["兑换", "积分", "活动", "好礼", "营业", "关闭", "电话", "秒杀", "领取"]
+        return name.count >= 2 && name.count <= 32
+            && !genericStationWords.contains(name)
+            && !sentenceMarkers.contains(where: { name.contains($0) })
+            && !junk.contains(where: { name.contains($0) })
+    }
+
+    private static func extractStation(from text: String) -> String {
+        if let point = firstMatch(pattern: pointLabelPattern, in: text) {
+            let name = cleanStation(point)
+            // 「网点：营业时间9:00」「代收点：已关闭」「自提点：东门取件」不是网点名
+            if usableStation(name),
+               !["时间", "取件", "关闭", "营业"].contains(where: { name.contains($0) }) {
+                return name
+            }
+        }
+        if let named = firstMatch(pattern: namedDestination, in: text) {
+            let name = cleanStation(named)
+            if name.count >= 2 { return name }
+        }
+        // 同一品牌有多家门店，正文的明确地址优先于通用品牌抬头。
+        if let destination = firstMatch(pattern: stationPatterns[0], in: text) {
+            let name = cleanStation(destination)
+            if usableStation(name) { return name }
+        }
+        if let branch = firstMatch(pattern: branchPattern, in: text) {
+            let name = cleanStation(branch)
+            if name.count >= 2 { return name }
+        }
+        // 「【菜鸟驿站】取件码…，地址：幸福路菜鸟驿站」：正文完整网点名
+        // 比品牌抬头更具体，先取正文，再回退到抬头。
+        for pattern in [stationPatterns[2], stationPatterns[1]] {
+            for match in allMatchRanges(pattern: pattern, in: text) {
+                // 抬头【菜鸟驿站】里的品牌词不算正文网点名。
+                if isInsideBrackets(match.range, in: text) { continue }
+                let name = cleanStation(match.text)
+                if usableStation(name) { return name }
+            }
+        }
         // 没有具体网点时按品牌抬头归类。
         // 【菜鸟驿站】【多多驿站】【妈妈驿站】【兔喜生活】【京东驿站】原样，
         // 【丰巢】+ 正文快递柜 -> 丰巢快递柜。
@@ -802,7 +928,8 @@ enum PickupCodeParser {
         if let header = firstMatch(pattern: headerPattern, in: text) {
             let brands = ["菜鸟驿站", "多多驿站", "妈妈驿站", "兔喜生活",
                           "兔喜驿站", "京东驿站", "小兵驿站", "快宝驿站",
-                          "熊猫快收", "邻里驿站", "溪鸟驿站", "驿收发", "蓝店"]
+                          "熊猫快收", "邻里驿站", "溪鸟驿站", "驿收发", "蓝店",
+                          "喵站", "格格货栈", "近邻宝", "速递易", "收件宝", "递易"]
             if brands.contains(where: { header.contains($0) }) {
                 return header
             }
@@ -815,29 +942,9 @@ enum PickupCodeParser {
             }
         }
         for pattern in stationPatterns {
-            guard var station = firstMatch(pattern: pattern, in: text) else { continue }
-            station = station.trimmingCharacters(in: .whitespaces)
-            // 反复剥掉句首动词/残留词
-            let prefixes = ["您的包裹", "您的快递", "您的", "包裹", "快递",
-                            "已放入", "放入", "投递", "存放在", "放在", "位于", "放", "入", "在", "已", "请", "被",
-                            "了", "的", "达", "到", "至", "于"]
-            var changed = true
-            while changed {
-                changed = false
-                for prefix in prefixes
-                where station.hasPrefix(prefix) && station.count > prefix.count + 1 {
-                    station = String(station.dropFirst(prefix.count))
-                    changed = true
-                }
-            }
-            // 整句不是驿站名（如「顺丰包裹已存入快递柜」）：含句式词的
-            // 候选直接弃掉，落到下面的网点类型兜底。
-            let sentenceMarkers = ["包裹", "您的", "已存入", "已放入",
-                                   "已到达", "请凭", "取件码", "取件密码"]
-            if station.count >= 2 && station.count <= 32
-                && !sentenceMarkers.contains(where: { station.contains($0) }) {
-                return station
-            }
+            guard let candidate = firstMatch(pattern: pattern, in: text) else { continue }
+            let station = cleanStation(candidate)
+            if usableStation(station) { return station }
         }
         // 兜底：只返回命中的网点类型
         for keyword in stationKeywords where text.contains(keyword) {

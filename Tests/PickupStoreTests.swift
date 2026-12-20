@@ -21,7 +21,7 @@ struct PickupStoreTests {
         func waitForSave(_ store: PickupStore) {
             let deadline = Date().addingTimeInterval(5)
             while !store.readyToSync && Date() < deadline {
-                RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+                _ = RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
             }
             precondition(store.readyToSync && store.storageWarning == nil)
         }

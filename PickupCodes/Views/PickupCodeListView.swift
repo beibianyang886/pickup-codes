@@ -57,7 +57,8 @@ struct PickupCodeListView: View {
     /// 选择 / 全选 / 标记已取 / 删除同样在这里，
     /// 菜单项按当前上下文启停。列表为空时菜单仍可打开添加。
     private func actionsMenu(_ results: PickupResults) -> some View {
-        let allSelected = results.count > 0 && selectedIDs.count == results.count
+        let visibleSelection = selectedIDs.intersection(results.ids)
+        let allSelected = results.count > 0 && visibleSelection.count == results.count
         let selectedPending = isSelecting ? results.groups.reduce(0) { total, group in
             total + group.items.lazy.filter { selectedIDs.contains($0.uuid) }.count
         } : 0
@@ -100,7 +101,7 @@ struct PickupCodeListView: View {
                 }
                 Divider()
                 Button {
-                    markPickedUp(ids: selectedIDs.intersection(results.ids))
+                    markPickedUp(ids: visibleSelection)
                     exitSelecting()
                 } label: {
                     Label("标记已取（\(selectedPending)）",
@@ -108,7 +109,7 @@ struct PickupCodeListView: View {
                 }
                 .disabled(selectedPending == 0)
                 Button {
-                    let ids = selectedIDs.intersection(results.ids)
+                    let ids = visibleSelection
                     store.perform("已恢复待取", ids: ids) {
                         store.markPickedUp(ids: ids, pickedUp: false)
                     }
@@ -120,11 +121,11 @@ struct PickupCodeListView: View {
                 }
                 .disabled(selectedDone == 0)
                 Button(role: .destructive) {
-                    requestDelete(selectedIDs.intersection(results.ids))
+                    requestDelete(visibleSelection)
                 } label: {
-                    Label("删除（\(selectedIDs.count)）", systemImage: "trash")
+                    Label("删除（\(visibleSelection.count)）", systemImage: "trash")
                 }
-                .disabled(selectedIDs.isEmpty)
+                .disabled(visibleSelection.isEmpty)
             } else {
                 Button {
                     toggleSelecting()
@@ -293,7 +294,7 @@ struct PickupCodeListView: View {
     private func listHeader(_ results: PickupResults) -> some View {
         VStack(spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(isSelecting ? "已选 \(selectedIDs.count) 项" : "取件码")
+                Text(isSelecting ? "已选 \(selectedIDs.intersection(results.ids).count) 项" : "取件码")
                     .font(.largeTitle.bold())
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)

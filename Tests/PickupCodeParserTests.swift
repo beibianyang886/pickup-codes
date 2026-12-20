@@ -144,6 +144,35 @@ enum PickupCodeParserTests {
         let jdMixed = PickupCodeParser.parseAll("包裹JD552108已到京东派，另有包裹JD663209在途。验证码 731204 请勿泄露")
         check("京东已到保留在途剔除", jdMixed.map(\.code) == ["JD552108"])
         check("小卖部口语驿站", PickupCodeParser.parse("老板你的快递到了，放2号楼楼下小卖部了，凭 7-3-2210 来拿")?.station == "2号楼楼下小卖部")
+        // 回归：站名标签/动词残留、正文网点名优先于抬头、快递柜品牌、分组码与 AI 规范化
+        check("地址标签不进站名", PickupCodeParser.parse("【菜鸟驿站】取件码123456，地址：幸福路菜鸟驿站")?.station == "幸福路菜鸟驿站")
+        check("取件地址标签剥离", PickupCodeParser.parse("取件地址：2号楼楼下小卖部，取件码 7-3-2210")?.station == "2号楼楼下小卖部")
+        check("快件已存放至不残留", PickupCodeParser.parse("【丰巢】快件已存放至丰巢快递柜，取件码123456")?.station == "丰巢快递柜")
+        check("已存放至网点名", PickupCodeParser.parse("已存放至幸福路菜鸟驿站，取件码123456")?.station == "幸福路菜鸟驿站")
+        check("快递柜品牌作站名", PickupCodeParser.parse("您的中通包裹已到达近邻宝，取件码123456")?.station == "近邻宝")
+        check("正文柜品牌优先抬头", PickupCodeParser.parse("【丰巢】您的包裹已到格格货栈，取件码 123456")?.station == "格格货栈")
+        check("兔喜生活完整站名", PickupCodeParser.parse("【兔喜生活】您的包裹已到兔喜生活驿站，取件码123456")?.station == "兔喜生活驿站")
+        check("喵站站名", PickupCodeParser.parse("【喵站】您的包裹已到喵站，取件码123456")?.station == "喵站")
+        let grouped = [
+            ("取件码 1234 5678", "12345678"),
+            ("取件码 12 34 5678", "12345678"),
+            ("取件码 A 1234", "A1234"),
+            ("取件码 JD 552108", "JD552108"),
+            ("取件码 1 2 3 4 5 6", "123456"),
+            ("取件码：１ ２ ３ ４ ５ ６", "123456"),
+            ("取件码 12 34 56 78", "12345678")
+        ]
+        for (text, code) in grouped {
+            check("OCR 分组码 \(text)", PickupCodeParser.parse(text)?.code == code)
+        }
+        check("自提点冒号地址", PickupCodeParser.parse("【多多买菜】自提点：幸福路店，取件码：123456，请当日提货。")?.station == "幸福路店")
+        check("柜品牌不作快递公司", PickupCodeParser.parse("【丰巢】您的丰巢包裹已到丰巢快递柜，取件码123456")?.carrier == "")
+        check("菜鸟品牌不作快递公司", PickupCodeParser.parse("【菜鸟驿站】您的菜鸟包裹已到幸福路菜鸟驿站，取件码123456")?.carrier == "")
+        check("网点营业时间不作站名", PickupCodeParser.parse("【菜鸟驿站】取件码123456，网点：营业时间9:00-21:00")?.station == "菜鸟驿站")
+        check("至诚站名不剥字", PickupCodeParser.parse("包裹已到至诚菜鸟驿站，取件码123456")?.station == "至诚菜鸟驿站")
+        check("营销驿站不压抬头", PickupCodeParser.parse("【菜鸟驿站】积分兑换驿站好礼，取件码123456")?.station == "菜鸟驿站")
+        check("分组码不截断", PickupCodeParser.parse("取件码 1234 5678 9012")?.code != "12345678")
+        check("标签连字符码", PickupCodeParser.parse("包裹已到驿站，取件码-123456")?.code == "123456")
         print("\(checks - failures)/\(checks) 项检查通过")
         if failures > 0 { exit(1) }
     }

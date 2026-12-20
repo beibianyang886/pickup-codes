@@ -148,6 +148,18 @@ enum RecognitionFlowTests {
         for t in ["包裹739201在途","包裹运单号739201","包裹尾号739201","快递739201元","包裹739201号柜"] {
             check(!AIParser.validate(.init(code: "739201"), in: t), "AI 防误报 \(t)")
         }
+        // 回归：模型返回全角/小写/分组码与平台别名时仍应通过校验入库。
+        check(AIParser.normalizedCode(" １２３４５６ ") == "123456", "全角码归一")
+        check(AIParser.normalizedCode("jd 552108") == "JD552108", "小写与空格归一")
+        check(AIParser.normalizedCode("8−2−3456") == "8-2-3456", "减号与首尾连字符")
+        check(AIParser.normalizedCode("--ＡＢ １２３４--") == "AB1234", "全角字母与首尾连字符")
+        let normalizedModel = #"{"items":[{"code":"１２３４５６","station":"幸福路驿站","platform":"菜鸟"},{"code":"b-2-3456","station":"多多驿站","platform":"拼多多"},{"code":"JD 552108","platform":"JD"},{"code":"654321","platform":"抖音"},{"code":"765432","platform":"未知平台"}]}"#
+        let normalizedItems = AIParser.decode(normalizedModel, rawText: "原文") ?? []
+        check(normalizedItems.map(\.code) == ["123456", "B-2-3456", "JD552108", "654321", "765432"], "模型码形态统一")
+        check(normalizedItems.map(\.platform) == [.taobao, .pinduoduo, .jd, .douyin, .sms], "模型平台别名映射")
+        let fullWidthText = "【社区】快递放南门，报暗号 ７３９２０１ 领包裹"
+        check(AIParser.validate(.init(code: "７３９２０１"), in: fullWidthText), "全角码校验通过")
+        check(AIParser.verifiedItems([.init(code: "７３９２０１", station: "南门")], in: fullWidthText, rules: CustomRules()).map(\.code) == ["739201"], "全角码通过原文核对")
         let store = PickupStore(support: root)
         func receive(_ input: String) async -> String {
             await AutoImport.importInBackground(text: input, store: store, providers: providers) { _ in }

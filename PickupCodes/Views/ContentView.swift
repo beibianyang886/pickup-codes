@@ -213,7 +213,7 @@ struct ContentView: View {
                 applyWidgetPickedQueue()
                 store.expireTrash()
                 if store.readyToSync { ReminderService.sync(codes: codes) }
-                // 回前台也自动检测更新（6 小时节流，不叠弹）
+                // 回前台也自动检测更新（每次都查，不叠弹）
                 Task { await checkForUpdateOnLaunch() }
             }
         }
@@ -233,7 +233,7 @@ struct ContentView: View {
         return
         #else
         guard Onboarding.hasSeen, pendingUpdate == nil, importReview == nil, !showingSplash else { return }
-        guard UpdateChecker.claimAutoCheck() else { return }
+        // 每次打开/回前台都检测一遍是否有新版
         guard case .updateAvailable(let info) = await UpdateChecker.check() else { return }
         // 「稍后更新」暂缓 24 小时；更新的版本立即弹。关于页手动检查不受此限
         guard UpdateChecker.shouldPrompt(build: info.build) else { return }

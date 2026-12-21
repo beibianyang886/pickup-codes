@@ -234,7 +234,46 @@ struct ChristmasStars: View {
 /// 戴圣诞帽、围红围巾的小雪人。纯装饰不拦截触摸，
 /// 定位由 ContentView 的 overlay 负责（雪堆底边压住栏顶）。
 struct ChristmasTabSnow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 积雪生长起点：静态保存，同一次启动只长一次；
+    /// 键盘隐藏/切 Tab 导致视图重建时不重置，回前台保持厚度。
+    private static var growthStart: Date?
+    @State private var growthFinished = false
+
+    /// 生长进度 0~1：约 25 秒 easeOut 渐厚；
+    /// Reduce Motion 时直接长满。
+    private func growth(at date: Date) -> Double {
+        if reduceMotion || growthFinished { return 1 }
+        guard let start = Self.growthStart else { return 0 }
+        let t = min(max(date.timeIntervalSince(start) / 25, 0), 1)
+        return 1 - pow(1 - t, 3)
+    }
+
     var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 12.0,
+                                paused: reduceMotion || growthFinished)) { timeline in
+            snowCanvas(progress: growth(at: timeline.date))
+        }
+        .frame(height: 76)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear {
+            if Self.growthStart == nil { Self.growthStart = Date() }
+            if reduceMotion { growthFinished = true }
+        }
+        .task {
+            // 长满后停掉 TimelineView，不再周期重绘
+            guard !reduceMotion, !growthFinished,
+                  let start = Self.growthStart else { return }
+            let remaining = 25 - Date().timeIntervalSince(start)
+            if remaining > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+            }
+            growthFinished = true
+        }
+    }
+
+    private func snowCanvas(progress: Double) -> some View {
         Canvas { context, size in
             let base = size.height
             let snow = Color(red: 0.96, green: 0.97, blue: 1.0)
@@ -255,8 +294,11 @@ struct ChristmasTabSnow: View {
                 var x = 0.0
                 while x <= size.width {
                     let envelope = smoothstep(42, x) * smoothstep(42, size.width - x)
-                    let wobble = 1 + 0.22 * sin(x / 47) + 0.13 * sin(x / 23 + 1.7)
-                    let height = 7.5 * envelope * wobble
+                    // 波浪起伏随积雪变厚才显出来，薄时近乎平线；
+                    // 不同位置生长速度略有差异，雪堆不是整齐抬升
+                    let local = min(max(progress * (1 + 0.18 * sin(x / 61 + 0.9)), 0), 1)
+                    let wobble = 1 + progress * (0.26 * sin(x / 47) + 0.15 * sin(x / 23 + 1.7))
+                    let height = (0.8 + 8.7 * local) * envelope * wobble
                     path.addLine(to: CGPoint(x: x, y: base - height + yOffset))
                     x += step
                 }
@@ -268,10 +310,13 @@ struct ChristmasTabSnow: View {
             context.fill(snowPath(yOffset: 1.6), with: .color(shade.opacity(0.5)))
             context.fill(snowPath(yOffset: 0), with: .color(snow))
 
-            // 小雪人：坐在右侧雪堆上，整体缩到约六成大小
+            // 小雪人：坐在右侧雪堆上，整体缩到约六成大小；
+            // 积雪未长起时雪人略沉、略淡，随雪厚浮现坐稳
+            context.opacity = 0.35 + 0.65 * progress
             let cx = size.width - 48
-            let bodyY = base - 15
-            let headY = base - 41
+            let sink = (1 - progress) * 5
+            let bodyY = base - 15 + sink
+            let headY = base - 41 + sink
             context.translateBy(x: cx, y: base)
             context.scaleBy(x: 0.62, y: 0.62)
             context.translateBy(x: -cx, y: -base)
@@ -339,9 +384,6 @@ struct ChristmasTabSnow: View {
                              with: .color(ink))
             }
         }
-        .frame(height: 76)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 

@@ -243,8 +243,14 @@ struct ContentView: View {
     /// 应用小组件「已取」队列（iOS 17+ 交互小组件核销）。
     private func applyWidgetPickedQueue() {
         #if canImport(AppIntents)
-        let ids = Set(WidgetShared.drainPickedQueue().compactMap(UUID.init(uuidString:)))
-        if !ids.isEmpty { store.markPickedUp(ids: ids) }
+        let queued = WidgetShared.peekPickedQueue()
+        let ids = Set(queued.compactMap(UUID.init(uuidString:)))
+        guard !queued.isEmpty else { return }
+        // 先落盘确认再清队列：保存失败时队列保留，下次回前台重试，
+        // 不让小组件核销在写盘前被清掉而丢失。
+        store.markPickedUp(ids: ids, onSaved: {
+            WidgetShared.clearPickedQueue(ids: Set(queued))
+        })
         #endif
     }
 
@@ -254,7 +260,9 @@ struct ContentView: View {
         return
         #else
         guard Onboarding.hasSeen, pendingUpdate == nil, importReview == nil, !showingSplash else { return }
-        // 每次打开/回前台都检测一遍是否有新版
+        // 自动检查节流：30 分钟内只查一次，避免频繁打开打爆 GitHub 限额；
+        // 关于页手动检查不受节流限制。
+        guard UpdateChecker.claimAutoCheck() else { return }
         guard case .updateAvailable(let info) = await UpdateChecker.check() else { return }
         // 「稍后更新」暂缓 24 小时；更新的版本立即弹。关于页手动检查不受此限
         guard UpdateChecker.shouldPrompt(build: info.build) else { return }
@@ -291,9 +299,7 @@ struct ContentView: View {
 
     @MainActor
     private func handleImportURL(_ url: URL) async {
-        let parsedURL = await Task.detached(priority: .userInitiated) {
-            AutoImport.parseImportURL(url)
-        }.value
+        let parsedURL = await AutoImport.parseImportURLWithFallback(url)
         guard let result = parsedURL else { return }
         showingSplash = false
         selection = 0

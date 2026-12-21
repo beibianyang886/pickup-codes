@@ -52,7 +52,10 @@ struct PickupCodeDetailView: View {
         .sensoryFeedbackCompat(.impactMedium, trigger: actionFeedback)
         .confirmationDialog("将 \(item.code) 移入最近删除？", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("删除", role: .destructive) {
-                store.delete(id: item.uuid)
+                // 走 perform 出撤销条，与列表删除一致
+                store.perform("已移入最近删除", ids: [item.uuid]) {
+                    store.delete(id: item.uuid)
+                }
                 dismiss()
             }
             Button("取消", role: .cancel) {}

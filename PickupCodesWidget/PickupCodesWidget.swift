@@ -83,6 +83,11 @@ struct PickupWidgetView: View {
     let entry: PickupEntry
 
     private var snapshot: WidgetSnapshot { entry.snapshot }
+    /// 与灵动岛共用隐私开关（主 App 镜像到 App Group）
+    private var hideCodes: Bool { WidgetShared.hideCodes }
+    private func displayCode(_ item: WidgetPickupItem) -> String {
+        hideCodes ? "••••" : item.code
+    }
     private var accent: Color { .widgetAccent }
 
     var body: some View {
@@ -132,11 +137,12 @@ struct PickupWidgetView: View {
             }
             if snapshot.items.count == 1, let first = snapshot.items.first {
                 Spacer()
-                Text(first.code)
+                Text(displayCode(first))
                     .font(.system(.title2, design: .monospaced).bold())
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                    .privacySensitive()
                 Text(metaText(first))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -144,10 +150,11 @@ struct PickupWidgetView: View {
             } else {
                 ForEach(snapshot.items.prefix(3)) { item in
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(item.code)
+                        Text(displayCode(item))
                             .font(.system(size: 16, design: .monospaced).bold())
                             .foregroundStyle(.primary)
                             .lineLimit(1)
+                        .privacySensitive()
                             .minimumScaleFactor(0.7)
                         Text(metaText(item))
                             .font(.caption2)
@@ -163,7 +170,8 @@ struct PickupWidgetView: View {
     }
 
     private func metaText(_ item: WidgetPickupItem) -> String {
-        item.station.isEmpty ? item.platform : item.station
+        if hideCodes { return "已隐藏" }
+        return item.station.isEmpty ? item.platform : item.station
     }
 
     /// iOS 17+ 交互小组件「已取」核销按钮；低版本不显示。
@@ -197,10 +205,11 @@ struct PickupWidgetView: View {
             }
             ForEach(snapshot.items.prefix(5)) { item in
                 HStack(spacing: 8) {
-                    Text(item.code)
+                    Text(displayCode(item))
                         .font(.system(size: 15, design: .monospaced).bold())
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        .privacySensitive()
                         .minimumScaleFactor(0.8)
                     Spacer()
                     Text(metaText(item))
@@ -234,10 +243,11 @@ struct PickupWidgetView: View {
             ForEach(snapshot.items.prefix(9)) { item in
                 // 单行布局保证 9 条在大号高度内不裁切。
                 HStack(spacing: 8) {
-                    Text(item.code)
+                    Text(displayCode(item))
                         .font(.system(size: 16, design: .monospaced).bold())
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        .privacySensitive()
                         .minimumScaleFactor(0.7)
                     Text(metaText(item))
                         .font(.caption)

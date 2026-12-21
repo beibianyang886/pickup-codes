@@ -206,8 +206,11 @@ final class PickupStore: ObservableObject {
     }
 
     /// 批量标记已取（只动待取件）。
-    func markPickedUp(ids: Set<UUID>, pickedUp: Bool = true) {
-        guard !ids.isEmpty else { return }
+    @discardableResult
+    func markPickedUp(ids: Set<UUID>, pickedUp: Bool = true,
+                      onSaved: (() -> Void)? = nil,
+                      onFailed: (() -> Void)? = nil) -> Bool {
+        guard !ids.isEmpty else { onSaved?(); return false }
         let now = Date()
         var updated = codes
         var changed = false
@@ -218,9 +221,10 @@ final class PickupStore: ObservableObject {
             updated[index].pickedUpAt = pickedUp ? now : nil
             changed = true
         }
-        guard changed else { return }
+        guard changed else { onSaved?(); return false }
         codes = updated
-        save()
+        save(onSaved: onSaved, onFailed: onFailed)
+        return true
     }
 
     // MARK: - 持久化
@@ -269,6 +273,27 @@ final class PickupStore: ObservableObject {
         }
     }
 
+    /// 恢复副本只保留最近 2 份，生成新副本后清理更旧的，避免堆积。
+    private func pruneRecoveryCopies() {
+        let directory = fileURL.deletingLastPathComponent()
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.contentModificationDateKey])
+        else { return }
+        let copies = files
+            .filter { $0.lastPathComponent.hasPrefix("codes-recovery-")
+                && $0.pathExtension == "json" }
+            .sorted {
+                let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?
+                    .contentModificationDate ?? .distantPast
+                let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]))?
+                    .contentModificationDate ?? .distantPast
+                return a > b
+            }
+        for old in copies.dropFirst(2) {
+            try? FileManager.default.removeItem(at: old)
+        }
+    }
+
     func retryLoad() {
         guard needsRecovery else { return }
         load()
@@ -290,6 +315,7 @@ final class PickupStore: ObservableObject {
         let copy = fileURL.deletingLastPathComponent()
             .appendingPathComponent("codes-recovery-\(UUID().uuidString).json")
         try FileManager.default.copyItem(at: fileURL, to: copy)
+        pruneRecoveryCopies()
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         try encoder.encode(records).write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -302,6 +328,7 @@ final class PickupStore: ObservableObject {
         let copy = fileURL.deletingLastPathComponent()
             .appendingPathComponent("codes-recovery-\(UUID().uuidString).json")
         try FileManager.default.copyItem(at: fileURL, to: copy)
+        pruneRecoveryCopies()
         try JSONEncoder().encode([PickupCode]())
             .write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         load()
@@ -349,6 +376,7 @@ final class PickupStore: ObservableObject {
                 let copy = fileURL.deletingLastPathComponent()
                     .appendingPathComponent("codes-recovery-\(UUID().uuidString).json")
                 try FileManager.default.copyItem(at: fileURL, to: copy)
+                pruneRecoveryCopies()
             }
             let archive = PickupArchive(salvaged)
             codes = archive.active

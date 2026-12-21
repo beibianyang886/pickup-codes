@@ -3,7 +3,7 @@
 
 # 取件通 PickupCodes
 
-**1.1 Beta 01**　[测试版构建、数据隔离及试用说明](BETA.md)
+当前正式版见 [Releases](https://github.com/beibianyang886/pickup-codes/releases/latest)（版本号 v1.0.N，N 与 build 号一致）。
 
 集合各平台快递取件码的 iOS App，并可一键跳转各平台取件码页。个人自用。
 

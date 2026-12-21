@@ -286,6 +286,14 @@ enum AutoImport {
     /// 解析 `pickupcodes://import?text=<短信全文>` 或
     /// `pickupcodes://import?code=8-2-3456&station=菜鸟驿站&carrier=中通&platform=淘宝/菜鸟`
     /// 返回 (解析结果, 原始文本)；不是本 App 的导入链接返回 nil。
+    /// 链接导入与其它入口一致：规则解析不出时走 AI 兜底。
+    static func parseImportURLWithFallback(_ url: URL) async -> (parsed: [ParsedPickup], rawText: String)? {
+        guard let result = parseImportURL(url) else { return nil }
+        guard result.parsed.isEmpty, !result.rawText.isEmpty else { return result }
+        let parsed = await AIParser.parseWithFallback(result.rawText, channel: "链接导入")
+        return (parsed, result.rawText)
+    }
+
     static func parseImportURL(_ url: URL) -> (parsed: [ParsedPickup], rawText: String)? {
         #if PICKUP_BETA
         let scheme = "pickupcodes-beta"

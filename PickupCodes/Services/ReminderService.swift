@@ -47,6 +47,7 @@ enum ReminderService {
         #if !PICKUP_BETA
         var hasher = Hasher()
         hasher.combine(isEnabled)
+        hasher.combine(UserDefaults.standard.bool(forKey: activityPrivacyKey))
         for item in codes {
             hasher.combine(item.uuid)
             hasher.combine(item.code)
@@ -172,6 +173,10 @@ enum ReminderService {
                                  createdAt: $0.createdAt)
             },
             updatedAt: Date())
+        // 隐私开关镜像到 App Group，桌面小组件据此遮码（与灵动岛一致）
+        WidgetShared.defaults?.set(
+            UserDefaults.standard.bool(forKey: activityPrivacyKey),
+            forKey: WidgetShared.hideCodesKey)
         let ok = snapshot.save()
         // 诊断状态存本机，关于页展示：签名后 App Group 被剥离时这里为 false
         UserDefaults.standard.set(ok, forKey: "widget.appGroupWritable")

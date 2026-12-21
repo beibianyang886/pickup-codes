@@ -7,6 +7,12 @@ import Foundation
 enum WidgetShared {
     static let appGroupID = "group.32d6c0f6743372d6.1"
     static let snapshotKey = "widget.pendingSnapshot"
+    /// 隐私开关镜像：主 App 把 activity.hideCodes 同步到 App Group，
+    /// 桌面小组件据此遮码，与灵动岛一致。
+    static let hideCodesKey = "widget.hideCodes"
+    static var hideCodes: Bool {
+        defaults?.bool(forKey: hideCodesKey) ?? false
+    }
 
     static var defaults: UserDefaults? {
         UserDefaults(suiteName: appGroupID)
@@ -139,11 +145,21 @@ extension WidgetShared {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    static func drainPickedQueue() -> [String] {
-        guard let defaults else { return [] }
-        let queue = defaults.stringArray(forKey: pickedQueueKey) ?? []
-        if !queue.isEmpty { defaults.removeObject(forKey: pickedQueueKey) }
-        return queue
+    /// 只读队列不清：主 App 落盘确认后再清，避免保存失败/进程被杀时核销丢失。
+    static func peekPickedQueue() -> [String] {
+        defaults?.stringArray(forKey: pickedQueueKey) ?? []
+    }
+
+    /// 落盘确认后只移除已应用的 id（期间新入队的保留）。
+    static func clearPickedQueue(ids: Set<String>) {
+        guard let defaults, !ids.isEmpty else { return }
+        let remaining = (defaults.stringArray(forKey: pickedQueueKey) ?? [])
+            .filter { !ids.contains($0) }
+        if remaining.isEmpty {
+            defaults.removeObject(forKey: pickedQueueKey)
+        } else {
+            defaults.set(remaining, forKey: pickedQueueKey)
+        }
     }
 }
 

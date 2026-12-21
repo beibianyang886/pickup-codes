@@ -147,7 +147,8 @@ struct ImportReviewView: View {
                             // 核对过程中可能有快捷指令同时写入，点击时以最新记录重新计算。
                             let current = AutoImport.plan(chosen, existing: store.codes, keepDuplicates: keepDuplicates)
                             guard current.count > 0 else { return }
-                            let source = current.count == items.count ? batch.source : ""
+                            // 部分勾选也记录来源指纹，避免同一短信反复弹核对
+                            let source = batch.source
                             saving = true
                             AutoImport.commit(current, rawText: source, into: store,
                                                             onSaved: finish,

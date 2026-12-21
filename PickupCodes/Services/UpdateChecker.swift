@@ -81,7 +81,7 @@ enum UpdateChecker {
     /// 自动检查节流判断并记录本次时间
     static func claimAutoCheck(now: Date = Date()) -> Bool {
         let last = UserDefaults.standard.double(forKey: lastAutoCheckKey)
-        guard now.timeIntervalSince1970 - last >= 6 * 3600 else { return false }
+        guard now.timeIntervalSince1970 - last >= 30 * 60 else { return false }
         UserDefaults.standard.set(now.timeIntervalSince1970, forKey: lastAutoCheckKey)
         return true
     }

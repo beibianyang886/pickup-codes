@@ -34,6 +34,9 @@ struct AboutView: View {
     /// 手动检查到的新版（弹窗展示更新内容，不受「只弹一次」限制）
     @State private var pendingUpdate: UpdateInfo?
     @State private var showingOnboarding = false
+    /// 圣诞彩蛋预览：连点底部版本号 5 次触发
+    @State private var versionTapCount = 0
+    @State private var showingChristmasEgg = false
     @ObservedObject private var theme = ThemeStore.shared
 
     private var version: String { UpdateChecker.currentVersion }
@@ -78,6 +81,19 @@ struct AboutView: View {
             .onDisappear { appeared = false }
             .sheet(item: $pendingUpdate) { info in
                 UpdatePromptView(info: info)
+            }
+            .overlay {
+                if showingChristmasEgg {
+                    ChristmasEggCard(
+                        pendingCount: codes.filter { !$0.isPickedUp }.count
+                    ) {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+                            showingChristmasEgg = false
+                        }
+                    }
+                    .transition(.opacity)
+                    .zIndex(2)
+                }
             }
             .fullScreenCover(isPresented: $showingOnboarding) {
                 OnboardingView { showingOnboarding = false }
@@ -665,6 +681,18 @@ struct AboutView: View {
         .multilineTextAlignment(.center)
         .padding(.top, 8)
         .padding(.bottom, 24)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            // 彩蛋预览入口：连点版本号 5 次弹圣诞祝福卡，
+            // 不用等 12月24日；预览不消耗当天正式弹卡次数。
+            versionTapCount += 1
+            if versionTapCount >= 5 {
+                versionTapCount = 0
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
+                    showingChristmasEgg = true
+                }
+            }
+        }
     }
 
     // MARK: - 更新检测

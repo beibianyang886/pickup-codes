@@ -33,6 +33,8 @@ struct ContentView: View {
     @State private var showingOnboarding = false
     /// 键盘弹出时隐藏 Tab 栏积雪，避免雪带浮在键盘上方表单中间
     @State private var keyboardVisible = false
+    /// 圣诞彩蛋祝福卡（12月24–26日每天弹一次）
+    @State private var showingChristmasEgg = false
 
     var body: some View {
         Group {
@@ -178,6 +180,23 @@ struct ContentView: View {
         .fullScreenCover(isPresented: $showingOnboarding) {
             OnboardingView { showingOnboarding = false }
         }
+        // 圣诞彩蛋：祝福卡 overlay，不与开屏/导入/更新/引导叠加
+        .overlay {
+            if showingChristmasEgg {
+                ChristmasEggCard(
+                    pendingCount: codes.filter { !$0.isPickedUp }.count
+                ) {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+                        showingChristmasEgg = false
+                    }
+                }
+                .transition(.opacity)
+                .zIndex(2)
+            }
+        }
+        .task {
+            await maybeShowChristmasEgg()
+        }
         .task {
             // 首次启动：开屏结束且无其他 sheet 时再弹配置引导，
             // 不在用户已开始操作/导入确认时突然覆盖。
@@ -215,6 +234,8 @@ struct ContentView: View {
                 if store.readyToSync { ReminderService.sync(codes: codes) }
                 // 回前台也自动检测更新（每次都查，不叠弹）
                 Task { await checkForUpdateOnLaunch() }
+                // 圣诞期间回前台也补弹当天祝福卡（每天只弹一次）
+                Task { await maybeShowChristmasEgg() }
             }
         }
     }
@@ -239,6 +260,26 @@ struct ContentView: View {
         guard UpdateChecker.shouldPrompt(build: info.build) else { return }
         pendingUpdate = info
         #endif
+    }
+
+    /// 圣诞彩蛋：12月24–26日每天弹一次祝福卡。
+    /// 等开屏/导入确认/更新弹窗/配置引导都结束再弹，
+    /// 等不到就放弃本次，下次进前台再试，绝不叠加。
+    @MainActor
+    private func maybeShowChristmasEgg() async {
+        guard ChristmasEgg.shouldShowToday(), !showingChristmasEgg else { return }
+        for _ in 0..<60 {
+            if !showingSplash && importReview == nil
+                && pendingUpdate == nil && !showingOnboarding {
+                guard ChristmasEgg.shouldShowToday() else { return }
+                ChristmasEgg.markShown()
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
+                    showingChristmasEgg = true
+                }
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
     }
 
     private func dismissSplash() {

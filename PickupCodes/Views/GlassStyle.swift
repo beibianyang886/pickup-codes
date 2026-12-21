@@ -542,3 +542,112 @@ extension View {
         }
     }
 }
+
+// MARK: - 圣诞彩蛋
+
+/// 圣诞彩蛋触发规则：12月24–26日（本地日期）打开 App
+/// 每天弹一次祝福卡；关于页连点版本号 5 次可随时预览。
+enum ChristmasEgg {
+    static let shownDayKey = "christmasEgg.shownDay"
+
+    static func isChristmasPeriod(_ date: Date = Date(),
+                                  calendar: Calendar = .current) -> Bool {
+        let parts = calendar.dateComponents([.month, .day], from: date)
+        return parts.month == 12 && (24...26).contains(parts.day ?? 0)
+    }
+
+    private static func dayStamp(_ date: Date, calendar: Calendar) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return "\(parts.year ?? 0)-\(parts.month ?? 0)-\(parts.day ?? 0)"
+    }
+
+    static func shouldShowToday(_ date: Date = Date(),
+                                calendar: Calendar = .current,
+                                defaults: UserDefaults = .standard) -> Bool {
+        isChristmasPeriod(date, calendar: calendar)
+            && defaults.string(forKey: shownDayKey) != dayStamp(date, calendar: calendar)
+    }
+
+    static func markShown(_ date: Date = Date(),
+                          calendar: Calendar = .current,
+                          defaults: UserDefaults = .standard) {
+        defaults.set(dayStamp(date, calendar: calendar), forKey: shownDayKey)
+    }
+}
+
+/// 圣诞祝福卡：夜空蓝金底 + 飘雪 + 雪人 + 祝福语。
+/// pendingCount 为当天待取件数；onClose 点「收下祝福」关闭。
+struct ChristmasEggCard: View {
+    let pendingCount: Int
+    let onClose: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared = false
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture { onClose() }
+            // 飘雪加强：全屏一层（Reduce Motion 时 ChristmasStars 静止）
+            ChristmasStars()
+                .ignoresSafeArea()
+            VStack(spacing: 14) {
+                ZStack {
+                    Image(systemName: "snowflake")
+                        .font(.system(size: 30, weight: .light))
+                        .foregroundStyle(Color(red: 0.95, green: 0.90, blue: 0.76).opacity(0.8))
+                        .offset(x: -64, y: -34)
+                    Image(systemName: "snowflake")
+                        .font(.system(size: 20, weight: .light))
+                        .foregroundStyle(Color(red: 0.95, green: 0.90, blue: 0.76).opacity(0.6))
+                        .offset(x: 66, y: -22)
+                    Text("⛄️")
+                        .font(.system(size: 76))
+                }
+                Text("圣诞快乐 🎄")
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.white)
+                Text(pendingCount > 0
+                     ? "还有 \(pendingCount) 件包裹等你，\n别让它们在驿站过圣诞。"
+                     : "包裹都取完啦，\n安心过圣诞吧。")
+                    .font(.body)
+                    .foregroundStyle(Color(red: 0.85, green: 0.89, blue: 0.97))
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(4)
+                Button("收下祝福") { onClose() }
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color(red: 0.08, green: 0.11, blue: 0.22))
+                    .padding(.horizontal, 34)
+                    .padding(.vertical, 12)
+                    .background(Color(red: 0.85, green: 0.65, blue: 0.25),
+                                in: Capsule())
+                    .buttonStyle(PressableScaleButtonStyle())
+                    .padding(.top, 4)
+            }
+            .padding(.horizontal, 34)
+            .padding(.vertical, 30)
+            .background(
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .fill(Color(red: 0.051, green: 0.086, blue: 0.173))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .strokeBorder(Color(red: 0.85, green: 0.65, blue: 0.25).opacity(0.55),
+                                  lineWidth: 1)
+            )
+            .padding(.horizontal, 36)
+            .scaleEffect(appeared || reduceMotion ? 1 : 0.92)
+            .opacity(appeared ? 1 : 0)
+        }
+        .onAppear {
+            if reduceMotion {
+                appeared = true
+            } else {
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
+                    appeared = true
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}

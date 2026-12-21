@@ -1,5 +1,13 @@
+import QuartzCore
 import SwiftUI
 import UIKit
+
+/// CADisplayLink 回调靶子：空转即可，作用是把
+/// preferredFrameRateRange 的 120Hz 目标交给系统调度。
+final class FrameRateTicker: NSObject {
+    static let shared = FrameRateTicker()
+    @objc func tick() {}
+}
 
 /// 主题强调色：默认中性蓝灰，用户可在「软件主题」页用系统取色器自定义。
 /// 自定义色以 hex 存 UserDefaults；AppPalette.accent 实时读取，
@@ -8,6 +16,37 @@ final class ThemeStore: ObservableObject {
     static let shared = ThemeStore()
     private static let hexKey = "themeAccentHex"
     private static let styleKey = "themeStyle"
+    private static let highRefreshKey = "highRefreshRate120Hz"
+
+    /// 设备是否支持 ProMotion 高刷（>60Hz 才显示开关）
+    static var supportsHighRefresh: Bool {
+        UIScreen.main.maximumFramesPerSecond > 60
+    }
+
+    /// 120Hz 高刷新率开关，默认开，UserDefaults 持久化
+    @Published private(set) var highRefreshEnabled = true
+    private var displayLink: CADisplayLink?
+
+    func setHighRefresh(_ enabled: Bool) {
+        highRefreshEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: Self.highRefreshKey)
+        applyFrameRate()
+    }
+
+    /// 用常驻 CADisplayLink 的 preferredFrameRateRange
+    /// 把刷新率目标抬到 120Hz；关掉则停掉恢复系统默认。
+    /// 实际帧率仍由系统按内容与功耗调度。
+    private func applyFrameRate() {
+        displayLink?.invalidate()
+        displayLink = nil
+        guard highRefreshEnabled, Self.supportsHighRefresh else { return }
+        let link = CADisplayLink(target: FrameRateTicker.shared,
+                                 selector: #selector(FrameRateTicker.tick))
+        link.preferredFrameRateRange = CAFrameRateRange(
+            minimum: 80, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
 
     /// 主题风格：默认 / 圣诞夜空蓝金，用户手动切换，不按日期自动变化。
     enum Style: String { case standard, christmas }
@@ -34,6 +73,10 @@ final class ThemeStore: ObservableObject {
            let rgb = Self.rgb(fromHex: hex) {
             customRGB = rgb
         }
+        if UserDefaults.standard.object(forKey: Self.highRefreshKey) != nil {
+            highRefreshEnabled = UserDefaults.standard.bool(forKey: Self.highRefreshKey)
+        }
+        applyFrameRate()
     }
 
     func set(_ color: Color) {
@@ -126,6 +169,9 @@ struct ThemeView: View {
             ScrollView {
                 VStack(spacing: 20) {
                     styleCard
+                    if ThemeStore.supportsHighRefresh {
+                        refreshCard
+                    }
                     accentCard
                     previewCard
                     if theme.isCustom {
@@ -161,6 +207,21 @@ struct ThemeView: View {
             Text(theme.isChristmas
                  ? "深蓝夜空、金色星点与圣诞树，强调色切换为金色；小组件与灵动岛保持原样。"
                  : "切换到圣诞主题后，背景、卡片与强调色随之变化，可随时切回。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(20)
+        .glassCard(cornerRadius: 28)
+    }
+
+    /// 120Hz 高刷新率开关：仅 ProMotion 设备显示，默认开
+    private var refreshCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("120Hz 高刷新率", isOn: Binding(
+                get: { theme.highRefreshEnabled },
+                set: { theme.setHighRefresh($0) }))
+                .font(.title3.weight(.bold))
+            Text("支持 ProMotion 的设备可开启 120Hz，滚动与动画更跟手；实际帧率由系统按内容与功耗调度，关掉恢复默认。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

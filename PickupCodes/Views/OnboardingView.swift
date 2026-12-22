@@ -1,7 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// 首次启动配置引导：5 步一步一页 + 最后一页详细图片教程，可跳过。
+/// 首次启动配置引导：5 步配置 + 识别增强页（同步规则/AI 兜底）
+/// + 最后一页详细图片教程，可跳过。
 /// 跳过/完成后写 UserDefaults 标记，之后可在自动识别页/关于页「配置教程」重开。
 enum Onboarding {
     static let seenKey = "onboardingSeenV1"
@@ -34,7 +35,9 @@ struct OnboardingView: View {
     var onFinish: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var page = 0
-    private let totalPages = onboardSteps.count + 1 // 5 步 + 图片教程页
+    @State private var rulesSyncMessage = ""
+    @State private var showingAISettings = false
+    private let totalPages = onboardSteps.count + 2 // 5 步 + 识别增强页 + 图片教程页
 
     var body: some View {
         ZStack {
@@ -45,11 +48,22 @@ struct OnboardingView: View {
                     ForEach(onboardSteps) { step in
                         stepPage(step).tag(step.id - 1)
                     }
-                    tutorialPage.tag(onboardSteps.count)
+                    enhancePage.tag(onboardSteps.count)
+                    tutorialPage.tag(onboardSteps.count + 1)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .animation(reduceMotion ? nil : .pickupSpring, value: page)
                 footer
+            }
+        }
+        .sheet(isPresented: $showingAISettings) {
+            NavigationStack {
+                AISettingsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("完成") { showingAISettings = false }
+                        }
+                    }
             }
         }
     }
@@ -91,7 +105,7 @@ struct OnboardingView: View {
                     finish()
                 }
             } label: {
-                Text(page == onboardSteps.count - 1 ? "查看图片教程"
+                Text(page == onboardSteps.count ? "查看图片教程"
                      : page == totalPages - 1 ? "开始使用" : "下一步")
                     .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity)
@@ -127,6 +141,74 @@ struct OnboardingView: View {
                         .foregroundStyle(.secondary)
                         .lineSpacing(4)
                 }
+            }
+            .padding(20)
+        }
+    }
+
+    /// 识别增强页：同步通用识别规则 + AI 兜底提醒，均可跳过不强制。
+    /// 老用户不自动弹本引导（已看标记），重开教程时同步也是幂等更新。
+    private var enhancePage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("识别增强（可选）")
+                    .font(.title2.weight(.bold))
+                Text("两项都能让识别更准，不想现在弄直接点「查看图片教程」或右上角「跳过」，之后在「关于」页也能设置。")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .lineSpacing(4)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("同步识别规则", systemImage: "list.bullet.rectangle")
+                        .font(.headline)
+                    Text("一键同步最新通用规则包：\(CustomRules.presetRules.count) 条驿站/平台归类规则 + \(CustomRules.presetBlocklist.count) 个营销屏蔽词，常见驿站和平台自动归类，营销短信不误报。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineSpacing(4)
+                    Button {
+                        let installed = CustomRules.importPreset()
+                        rulesSyncMessage = "已同步 \(installed.rules) 条通用规则和 \(installed.blocked) 个屏蔽词"
+                    } label: {
+                        Text(rulesSyncMessage.isEmpty ? "一键同步" : "已同步，再点可重新同步")
+                            .font(.body.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                    }
+                    .glassButton(prominent: rulesSyncMessage.isEmpty, tint: AppPalette.accent)
+                    if !rulesSyncMessage.isEmpty {
+                        Label(rulesSyncMessage, systemImage: "checkmark.circle.fill")
+                            .font(.callout)
+                            .foregroundStyle(.green)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glassCard()
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("AI 兜底", systemImage: "sparkles")
+                        .font(.headline)
+                    Text("本地规则识别不了的短信，可开 AI 增强解析兜底：设备支持时用本机 AI（数据不出手机）；不支持可配云端 DeepSeek，自备 Key。当前本机 AI：\(AIParser.onDeviceStatusText)。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineSpacing(4)
+                    Text("隐私：云端只发送脱敏后的短信片段（验证码、电话、详细住址会先遮掉），Key 只存本机钥匙串，不随备份导出。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineSpacing(4)
+                    Button {
+                        showingAISettings = true
+                    } label: {
+                        Text("去设置 AI 兜底")
+                            .font(.body.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                    }
+                    .glassButton(tint: AppPalette.accent)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glassCard()
             }
             .padding(20)
         }

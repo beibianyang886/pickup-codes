@@ -35,7 +35,7 @@ struct ContentView: View {
     @State private var keyboardVisible = false
     /// 圣诞彩蛋祝福卡（12月24–26日每天弹一次）
     @State private var showingChristmasEgg = false
-    /// 满意弹窗（去 GitHub 点 Star，最多问 2 次）
+    /// 星标提醒（首次打开只提醒一次，之后永不再弹）
     @State private var showingStarPrompt = false
     @Environment(\.openURL) private var openURL
 
@@ -214,25 +214,18 @@ struct ContentView: View {
         // 数据变化统一同步：超时提醒重排 + 小组件快照 + 灵动岛。
         .onChangeCompat(of: store.persistedRevision) { _ in
             if store.readyToSync { ReminderService.sync(codes: codes) }
-            StarPrompt.record(total: codes.count,
-                              picked: codes.filter(\.isPickedUp).count)
-            Task { await maybeShowStarPrompt() }
         }
-        .alert("用得顺手吗？", isPresented: $showingStarPrompt) {
-            Button("去点星标") {
-                StarPrompt.finish()
-                openURL(StarPrompt.repoURL)
-            }
-            Button("稍后再说") { StarPrompt.snooze() }
-            Button("不再提示", role: .cancel) { StarPrompt.finish() }
+        .alert("欢迎使用取件通", isPresented: $showingStarPrompt) {
+            Button("去看看") { openURL(StarPrompt.repoURL) }
+            Button("知道了", role: .cancel) {}
         } message: {
-            Text("取件通是开源免费的。如果它帮你省了翻短信的时间，可以去 GitHub 点个 Star 支持一下。")
+            Text("取件通是开源免费的。如果用得满意，欢迎去 GitHub 点个 Star 支持一下。这个提醒只会出现这一次。")
         }
         .task {
             applyWidgetPickedQueue()
             if store.readyToSync { ReminderService.sync(codes: codes) }
-            StarPrompt.record(total: codes.count,
-                              picked: codes.filter(\.isPickedUp).count)
+            // 星标提醒：首次打开只提醒一次，等开屏/引导等结束再弹
+            await maybeShowStarPrompt()
         }
         // 保持前台时也要跨过时段边界。只等下一个边界，退到后台或改设置时取消。
         .task(id: activeWindow) {
@@ -254,6 +247,8 @@ struct ContentView: View {
                 Task { await checkForUpdateOnLaunch() }
                 // 圣诞期间回前台也补弹当天祝福卡（每天只弹一次）
                 Task { await maybeShowChristmasEgg() }
+                // 星标提醒若首次被挡住，回前台补弹（只弹一次）
+                Task { await maybeShowStarPrompt() }
             }
         }
     }
@@ -277,7 +272,7 @@ struct ContentView: View {
         #if PICKUP_BETA
         return
         #else
-        guard Onboarding.hasSeen, pendingUpdate == nil, importReview == nil, !showingSplash else { return }
+        guard Onboarding.hasSeen, pendingUpdate == nil, importReview == nil, !showingSplash, !showingStarPrompt else { return }
         // 自动检查节流：30 分钟内只查一次，避免频繁打开打爆 GitHub 限额；
         // 关于页手动检查不受节流限制。
         guard UpdateChecker.claimAutoCheck() else { return }
@@ -296,7 +291,8 @@ struct ContentView: View {
         guard ChristmasEgg.shouldShowToday(), !showingChristmasEgg else { return }
         for _ in 0..<60 {
             if !showingSplash && importReview == nil
-                && pendingUpdate == nil && !showingOnboarding {
+                && pendingUpdate == nil && !showingOnboarding
+                && !showingStarPrompt {
                 guard ChristmasEgg.shouldShowToday() else { return }
                 ChristmasEgg.markShown()
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
@@ -308,14 +304,16 @@ struct ContentView: View {
         }
     }
 
-    /// 满意弹窗：成功导入/取件后才考虑，等开屏、导入核对、更新弹窗、
-    /// 圣诞彩蛋、配置引导都结束再弹，不叠弹；等不到就放弃本次。
+    /// 星标提醒：首次打开只提醒一次。等开屏、配置引导（未看过
+    /// 引导时先等引导看完）、导入核对、更新弹窗、圣诞彩蛋都结束
+    /// 再弹，不叠弹；本次等不到不落标记，下次进主界面/回前台补弹。
     @MainActor
     private func maybeShowStarPrompt() async {
         guard StarPrompt.shouldShow(), !showingStarPrompt else { return }
-        for _ in 0..<40 {
-            if !showingSplash && importReview == nil && pendingUpdate == nil
-                && !showingOnboarding && !showingChristmasEgg
+        for _ in 0..<240 {
+            if !showingSplash && Onboarding.hasSeen && !showingOnboarding
+                && importReview == nil && pendingUpdate == nil
+                && !showingChristmasEgg
                 && store.storageWarning == nil {
                 guard StarPrompt.shouldShow() else { return }
                 StarPrompt.markShown()

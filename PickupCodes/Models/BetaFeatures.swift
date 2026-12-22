@@ -151,65 +151,20 @@ struct PickupShare: Identifiable {
     }
 }
 
-/// 满意弹窗：用过几次后再问要不要去 GitHub 点 Star（克制、不讨好）。
-/// 条件：首次见到本功能满 2 天（老用户升级同样从升级后起算，
-/// 不一打开就弹），且成功导入 ≥3 件或取件 ≥1 次；
-/// 「稍后再说」7 天后再问，最多问 2 次；点过星标/不再提示后永不再弹。
+/// 星标提醒：首次打开 App 时只提醒一次（新安装首次启动；
+/// 老用户升级到含此功能版本后的首次打开也算一次），之后永不再弹。
+/// 预告式文案，不等用满天数/导入次数，也没有稍后再问。
 enum StarPrompt {
     static let repoURL = URL(string: "https://github.com/beibianyang886/pickup-codes")!
-    private static let firstSeenKey = "starPrompt.firstSeen"
-    private static let countKey = "starPrompt.count"
-    private static let nextKey = "starPrompt.nextEligible"
-    private static let doneKey = "starPrompt.done"
-    private static let baselineTotalKey = "starPrompt.baselineTotal"
-    private static let baselinePickedKey = "starPrompt.baselinePicked"
-    private static let importsKey = "starPrompt.successfulImports"
-    private static let pickupsKey = "starPrompt.successfulPickups"
+    private static let shownKey = "starPrompt.shownOnce"
 
-    /// 记录一次数据变化：总数增加算成功导入，已取数增加算取件。
-    /// 首次调用只建基线（老用户已有数据不算新事件）。
-    static func record(total: Int, picked: Int, now: Date = Date()) {
-        let defaults = UserDefaults.standard
-        if defaults.object(forKey: firstSeenKey) == nil {
-            defaults.set(now, forKey: firstSeenKey)
-            defaults.set(total, forKey: baselineTotalKey)
-            defaults.set(picked, forKey: baselinePickedKey)
-            return
-        }
-        let baseTotal = defaults.integer(forKey: baselineTotalKey)
-        let basePicked = defaults.integer(forKey: baselinePickedKey)
-        if total > baseTotal {
-            defaults.set(defaults.integer(forKey: importsKey) + total - baseTotal, forKey: importsKey)
-        }
-        if picked > basePicked {
-            defaults.set(defaults.integer(forKey: pickupsKey) + picked - basePicked, forKey: pickupsKey)
-        }
-        defaults.set(total, forKey: baselineTotalKey)
-        defaults.set(picked, forKey: baselinePickedKey)
+    static func shouldShow(defaults: UserDefaults = .standard) -> Bool {
+        !defaults.bool(forKey: shownKey)
     }
 
-    static func shouldShow(now: Date = Date()) -> Bool {
-        let defaults = UserDefaults.standard
-        guard !defaults.bool(forKey: doneKey),
-              defaults.integer(forKey: countKey) < 2,
-              let firstSeen = defaults.object(forKey: firstSeenKey) as? Date,
-              now.timeIntervalSince(firstSeen) >= 2 * 86400,
-              defaults.integer(forKey: importsKey) >= 3
-                || defaults.integer(forKey: pickupsKey) >= 1 else { return false }
-        if let next = defaults.object(forKey: nextKey) as? Date, now < next { return false }
-        return true
-    }
-
-    static func markShown() {
-        let defaults = UserDefaults.standard
-        defaults.set(defaults.integer(forKey: countKey) + 1, forKey: countKey)
-    }
-
-    static func snooze(now: Date = Date()) {
-        UserDefaults.standard.set(now.addingTimeInterval(7 * 86400), forKey: nextKey)
-    }
-
-    static func finish() {
-        UserDefaults.standard.set(true, forKey: doneKey)
+    /// 弹窗真正呈现时立刻落标记：无论点知道了还是去看看，
+    /// 都只弹这一次；呈现前被其他弹窗挡住则不落标记，下次进主界面再弹。
+    static func markShown(defaults: UserDefaults = .standard) {
+        defaults.set(true, forKey: shownKey)
     }
 }

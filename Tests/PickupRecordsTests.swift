@@ -144,6 +144,13 @@ enum PickupRecordsTests {
         check("已送达不补发", PickupReminder.plan([early, late], now: now + 361, limit: 64, pendingGroups: held).count == 1)
         check("不同来源同名不合并", PickupReminder.plan([namedStation, noStation], now: now, limit: 64).count == 4)
         check("全角空格与换行搜索", PickupResults([shelf], query: "东门　中通\n８２３４５６", status: .all, platform: nil).count == 1)
+        // 星标提醒：首次打开只提醒一次，标记后永不再弹
+        let starDefaults = UserDefaults(suiteName: "starPromptTests")!
+        starDefaults.removePersistentDomain(forName: "starPromptTests")
+        check("星标提醒首次应弹", StarPrompt.shouldShow(defaults: starDefaults))
+        StarPrompt.markShown(defaults: starDefaults)
+        check("星标提醒只弹一次", !StarPrompt.shouldShow(defaults: starDefaults))
+        starDefaults.removePersistentDomain(forName: "starPromptTests")
         print("\(checks) 项列表、提醒、实时活动与备份检查通过")
     }
 }

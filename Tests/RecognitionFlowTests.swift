@@ -254,6 +254,83 @@ enum RecognitionFlowTests {
               "稍后提醒抑制免费期提醒")
         let phoneLike = PickupCode(code: "13800138000", station: "东门店")
         check(PickupShare([phoneLike]).text.contains("13800138000"), "分享不脱敏取件码")
+        // build-187 复测第一批回归
+        let arrive = "【丰巢】包裹已存入东门丰巢快递柜，取件码123456。"
+        let urge = "【丰巢】包裹已存入东门丰巢快递柜，取件码123456，包裹滞留，免费保管至明天18:00。"
+        for batch in [arrive + "\n" + urge, urge + "\n" + arrive] {
+            let mergedBatch = PickupCodeParser.parseAll(batch)
+            check(mergedBatch.count == 1 && mergedBatch.first?.freeUntil != nil
+                  && mergedBatch.first?.note.contains("即将超时") == true,
+                  "同批到件催取合并 \(batch.prefix(12))")
+        }
+        let late = ParsedPickup(code: "123456", station: "东门丰巢快递柜",
+                                freeUntil: noon.addingTimeInterval(86400))
+        let early = ParsedPickup(code: "123456", station: "东门丰巢快递柜",
+                                 freeUntil: noon.addingTimeInterval(3600))
+        check(PickupCodeParser.deduplicated([late, early]).first?.freeUntil == early.freeUntil,
+              "同批截止取较早")
+        check(!AIParser.redactingCredentials("验证码 12 34 56 78 90，请勿泄露").contains("90"),
+              "分组验证码整段遮")
+        check(!AIParser.redactingCredentials("验证码 123 456 7，请勿泄露").contains("456"),
+              "分组验证码尾巴遮")
+        let pii = AIParser.redactingCredentials("张三，包裹到幸福路3号楼101室，报暗号739201领取，联系电话13800138000")
+        check(!pii.contains("张三") && !pii.contains("幸福路") && !pii.contains("13800138000")
+              && pii.contains("739201"), "姓名门牌手机号脱敏 \(pii)")
+        var captured: [String] = []
+        let secretProviders = AIParser.Providers(device: { input in
+            captured.append(input)
+            return [ParsedPickup(code: "739201", station: "南门")]
+        })
+        let withCredential = await AIParser.parseWithFallback(
+            "【社区】快递放南门，报暗号739201领包裹，免费保管至明天18:00。验证码 556677 请勿泄露",
+            providers: secretProviders)
+        check(withCredential.count == 1 && withCredential.first?.freeUntil != nil
+              && withCredential.first?.rawText == ""
+              && !captured.joined().contains("556677"), "含验证码保留截止且不外发")
+        let twoLines = await AIParser.parseWithFallback(
+            "【丰巢】包裹已存入东门丰巢快递柜，取件码123456。\n【社区】快递放南门，报暗号 739201 领包裹",
+            providers: secretProviders)
+        check(Set(twoLines.map(\.code)) == ["123456", "739201"], "一批两件不漏暗号")
+        let sameLine = await AIParser.parseWithFallback(
+            "【丰巢】包裹已存入东门丰巢快递柜，取件码123456，另有包裹放南门，报暗号739201领包裹",
+            providers: secretProviders)
+        check(Set(sameLine.map(\.code)) == ["123456", "739201"], "同行标准码加暗号不漏")
+        let pickedRecord = PickupCode(code: "123456", station: "东门丰巢快递柜",
+                                      isPickedUp: true, pickedUpAt: Date(), rawText: arrive)
+        check(AutoImport.plan(PickupCodeParser.parseAll(arrive), existing: [pickedRecord],
+                              background: true).count == 0, "已取重放原文不新增")
+        check(AutoImport.plan(PickupCodeParser.parseAll(urge), existing: [pickedRecord],
+                              background: true).count == 0, "已取后催取不新增")
+        var oldPicked = pickedRecord
+        oldPicked.pickedUpAt = Date().addingTimeInterval(-2 * 86400)
+        check(AutoImport.plan(PickupCodeParser.parseAll(arrive), existing: [oldPicked],
+                              background: true).count == 1, "隔天同码新件可导入")
+        let aliasKey = StationAliases.preference
+        let savedAliases = defaults.object(forKey: aliasKey)
+        var stationAliases = StationAliases()
+        stationAliases.assign(["东门丰巢柜", "东门丰巢快递柜"], to: "小区东门")
+        defaults.set(stationAliases.names, forKey: aliasKey)
+        let aliasExisting = PickupCode(code: "123456", station: "东门丰巢柜")
+        let aliasPlan = AutoImport.plan(PickupCodeParser.parseAll(urge),
+                                        existing: [aliasExisting], background: true)
+        check(aliasPlan.additions.isEmpty && aliasPlan.updates.count == 1, "同站别名参与匹配更新")
+        defaults.set(savedAliases, forKey: aliasKey)
+        let jdItem = ParsedPickup(code: "456789", platform: .jd)
+        let taobaoItem = ParsedPickup(code: "456789", platform: .taobao)
+        check(PickupCodeParser.deduplicated([jdItem, taobaoItem]).count == 2,
+              "无站名不同平台同码同批保留")
+        check(AutoImport.newCandidates([taobaoItem],
+                                       existing: [PickupCode(code: "456789", platform: .jd)]).count == 1,
+              "无站名不同平台同码分批保留")
+        for (phrase, day, hour, minute) in [("今晚8点半", 20, 20, 30),
+                                            ("明天上午9点半", 21, 9, 30),
+                                            ("明天中午1点", 21, 13, 0),
+                                            ("明晚8点", 21, 20, 0)] {
+            check(LockerDeadline.detect("免费保管至" + phrase, now: noon, calendar: cal)
+                  == cal.date(from: DateComponents(year: 2026, month: 12, day: day,
+                                                   hour: hour, minute: minute)),
+                  "口语时间 \(phrase)")
+        }
         for failure in failures { print("失败 \(failure)") }
         print("新增检查合计 \(count - failures.count)/\(count)")
         if !failures.isEmpty { exit(1) }

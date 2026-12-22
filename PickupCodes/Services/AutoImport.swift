@@ -106,7 +106,9 @@ enum AutoImport {
     // MARK: - 入库（去重）
 
     static func duplicateKey(code: String, station: String) -> String {
-        [code, PickupCode.normalizedStation(station)].map {
+        // 同站别名参与匹配：用户把两个站名设为同一网点后，
+        // 催取短信按别名找到原包裹更新，不再新增一件。
+        [code, PickupCode.normalizedStation(StationAliases.load().name(station))].map {
             $0.trimmingCharacters(in: .whitespacesAndNewlines)
                 .folding(options: [.widthInsensitive, .caseInsensitive], locale: nil)
         }.joined(separator: "\u{1F}")
@@ -122,8 +124,14 @@ enum AutoImport {
         return items.filter { item in
             let key = duplicateKey(code: item.code, station: item.station)
             if includeUpdates, reminderUpdate(item, matches: pending[key] ?? []) != nil { return true }
-            guard (pending[key] ?? []).allSatisfy({ item.differentParcel(carrier: $0.carrier, note: $0.note) }),
-                  (seen[key] ?? []).allSatisfy({ item.differentParcel(carrier: $0.carrier, note: $0.note) })
+            guard (pending[key] ?? []).allSatisfy({
+                      item.differentParcel(carrier: $0.carrier, note: $0.note)
+                          || item.platformConflicts(with: $0.platform)
+                  }),
+                  (seen[key] ?? []).allSatisfy({
+                      item.differentParcel(carrier: $0.carrier, note: $0.note)
+                          || item.platformConflicts(with: $0.platform)
+                  })
             else { return false }
             seen[key, default: []].append(item)
             return true
@@ -138,11 +146,25 @@ enum AutoImport {
         }
     }
 
-    /// 已取记录不阻止下次使用相同的码。
+    /// 已取记录不阻止下次使用相同的码；无站名不同平台同码保留两件。
     static func newCandidates(_ items: [ParsedPickup], existing: [PickupCode]) -> [ParsedPickup] {
         guard !items.isEmpty else { return [] }
-        var known = Set(existing.lazy.filter { !$0.isPickedUp }.map { duplicateKey(code: $0.code, station: $0.station) })
-        return items.filter { known.insert(duplicateKey(code: $0.code, station: $0.station)).inserted }
+        let pending = existing.filter { !$0.isPickedUp }
+        var seen: [ParsedPickup] = []
+        return items.filter { item in
+            let key = duplicateKey(code: item.code, station: item.station)
+            let duplicate = pending.contains {
+                duplicateKey(code: $0.code, station: $0.station) == key
+                    && !item.differentParcel(carrier: $0.carrier, note: $0.note)
+                    && !item.platformConflicts(with: $0.platform)
+            } || seen.contains {
+                duplicateKey(code: $0.code, station: $0.station) == key
+                    && !item.differentParcel(carrier: $0.carrier, note: $0.note)
+                    && !item.platformConflicts(with: $0.platform)
+            }
+            if !duplicate { seen.append(item) }
+            return !duplicate
+        }
     }
 
     struct ImportPlan {
@@ -173,8 +195,30 @@ enum AutoImport {
     static func plan(_ items: [ParsedPickup], existing: [PickupCode],
                      keepDuplicates: Bool = false, background: Bool = false) -> ImportPlan {
         if keepDuplicates { return ImportPlan(additions: items) }
+        // 同批到件+催取先合并字段，截止/滞留不因导入顺序丢失。
+        let items = PickupCodeParser.deduplicated(items)
         var plan = ImportPlan(additions: background ? reviewCandidates(items, existing: existing)
                                                    : newCandidates(items, existing: existing))
+        if background {
+            // 后台重放旧短信：24 小时内已取的同码同站，原文相同或
+            // 迟到催取都不自动新增待取，避免用户白跑一趟；
+            // 隔天同码新包裹不受影响，前台手动导入也不受此限。
+            let picked = existing.filter { $0.isPickedUp && $0.deletedAt == nil }
+            plan.additions = plan.additions.filter { item in
+                !picked.contains { record in
+                    guard let pickedAt = record.pickedUpAt,
+                          Date().timeIntervalSince(pickedAt) < 86400,
+                          duplicateKey(code: record.code, station: record.station)
+                              == duplicateKey(code: item.code, station: item.station),
+                          !item.differentParcel(carrier: record.carrier, note: record.note),
+                          !item.platformConflicts(with: record.platform) else { return false }
+                    let urgent = ["滞留", "即将超时", "免费保管即将", "已超时", "已逾期"]
+                        .contains(where: item.rawText.contains)
+                    let sameText = !item.rawText.isEmpty && item.rawText == record.rawText
+                    return urgent || sameText
+                }
+            }
+        }
         let pending = Dictionary(grouping: existing.filter { !$0.isPickedUp }) {
             duplicateKey(code: $0.code, station: $0.station)
         }
@@ -262,7 +306,13 @@ enum AutoImport {
         }
         let batch = plan(parsed, existing: store.codes, background: true)
         let candidates = batch.additions
-        let ambiguous = newCandidates(candidates, existing: store.codes).count < candidates.count
+        let ambiguous = candidates.contains { item in
+            store.codes.contains {
+                !$0.isPickedUp
+                    && duplicateKey(code: $0.code, station: $0.station)
+                        == duplicateKey(code: item.code, station: item.station)
+            }
+        }
         let inserted = commit(batch, rawText: text, into: store)
         guard await store.waitForWrites() else {
             return "识别到取件码，但保存失败，请解锁后打开取件通重试"
@@ -289,9 +339,11 @@ enum AutoImport {
     /// 链接导入与其它入口一致：规则解析不出时走 AI 兜底。
     static func parseImportURLWithFallback(_ url: URL) async -> (parsed: [ParsedPickup], rawText: String)? {
         guard let result = parseImportURL(url) else { return nil }
-        guard result.parsed.isEmpty, !result.rawText.isEmpty else { return result }
+        guard !result.rawText.isEmpty else { return result }
+        // 与其他入口一致逐段解析：规则命中一条不提前返回，
+        // 同批第二件（如暗号码）仍走 AI 兜底，不漏件。
         let parsed = await AIParser.parseWithFallback(result.rawText, channel: "链接导入")
-        return (parsed, result.rawText)
+        return (parsed.isEmpty ? result.parsed : parsed, result.rawText)
     }
 
     static func parseImportURL(_ url: URL) -> (parsed: [ParsedPickup], rawText: String)? {

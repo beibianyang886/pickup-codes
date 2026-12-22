@@ -146,48 +146,94 @@ enum AIParser {
             let local = PickupCodeParser.parseAll(segment, rules: rules)
             if !local.isEmpty {
                 merged += local
+                // 同一行混有标准码与暗号时，暗号分句单独走 AI，不漏第二件。
+                merged += await secretCodeClauses(in: segment, rules: rules,
+                                                  channel: channel, allowCloud: allowCloud,
+                                                  providers: &active)
                 continue
             }
-            guard !rules.blocks(segment) else { continue }
-            let safe = redactingCredentials(segment)
-            guard looksLikePickupText(safe, rules: rules) else { continue }
-            if active == nil { active = Providers.live(allowCloud: allowCloud) }
-            guard let active else { continue }
-            let input = String(safe.prefix(4000))
-            let choices = [("本机", active.device), ("云端", allowCloud ? active.cloud : nil)]
-            for (source, parse) in choices {
-                guard let parse, !Task.isCancelled else { continue }
-                let response = await parse(input)
-                guard !Task.isCancelled else { return [] }
-                var verified = verifiedItems(response ?? [], in: input, rules: rules)
-                for index in verified.indices {
-                    verified[index].aiParsed = true
-                    if safe != segment { verified[index].rawText = "" }
-                    let own = verified[index].rawText
-                    if own.contains("免费") || own.contains("收费开始") {
-                        verified[index].freeUntil = LockerDeadline.detect(own)
-                    }
-                }
-                recordTrigger(channel: channel, source: source, success: !verified.isEmpty, count: verified.count)
-                merged += verified
-                // 本机正常返回空结果也视为完成，只有调用失败才考虑用户启用的云端。
-                if response != nil { break }
-            }
+            merged += await aiParse(segment, rules: rules, channel: channel,
+                                    allowCloud: allowCloud, providers: &active)
         }
         return PickupCodeParser.deduplicated(merged)
     }
 
-    /// 把验证码/动态密码等凭据数字打码，AI 只看到上下文看不到凭据。
+    /// 规则已命中标准码的段里，含「暗号/口令」的分句可能藏着第二件，
+    /// 单独送 AI 核对；普通详情分句不触发，避免白白调用。
+    private static func secretCodeClauses(in segment: String, rules: CustomRules,
+                                          channel: String, allowCloud: Bool,
+                                          providers: inout Providers?) async -> [ParsedPickup] {
+        let clauses = segment.components(separatedBy: CharacterSet(charactersIn: "，。；;！？!?\n"))
+        var results: [ParsedPickup] = []
+        for clause in clauses where clause.contains("暗号") || clause.contains("口令") {
+            guard PickupCodeParser.parseAll(clause, rules: rules).isEmpty else { continue }
+            results += await aiParse(clause, rules: rules, channel: channel,
+                                     allowCloud: allowCloud, providers: &providers)
+        }
+        return results
+    }
+
+    private static func aiParse(_ segment: String, rules: CustomRules,
+                                channel: String, allowCloud: Bool,
+                                providers: inout Providers?) async -> [ParsedPickup] {
+        guard !rules.blocks(segment) else { return [] }
+        // 截止时间先在本机从原文提取：脱敏清空原文后不连带丢掉提醒。
+        let localDeadline = segment.contains("免费") || segment.contains("收费开始")
+            ? LockerDeadline.detect(segment) : nil
+        let safe = redactingCredentials(segment)
+        guard looksLikePickupText(safe, rules: rules) else { return [] }
+        if providers == nil { providers = Providers.live(allowCloud: allowCloud) }
+        guard let active = providers else { return [] }
+        let input = String(safe.prefix(4000))
+        let choices = [("本机", active.device), ("云端", allowCloud ? active.cloud : nil)]
+        for (source, parse) in choices {
+            guard let parse, !Task.isCancelled else { continue }
+            let response = await parse(input)
+            guard !Task.isCancelled else { return [] }
+            var verified = verifiedItems(response ?? [], in: input, rules: rules)
+            for index in verified.indices {
+                verified[index].aiParsed = true
+                if safe != segment { verified[index].rawText = "" }
+                let own = verified[index].rawText
+                verified[index].freeUntil = localDeadline
+                    ?? ((own.contains("免费") || own.contains("收费开始"))
+                        ? LockerDeadline.detect(own) : nil)
+            }
+            recordTrigger(channel: channel, source: source, success: !verified.isEmpty, count: verified.count)
+            // 本机正常返回空结果也视为完成，只有调用失败才考虑用户启用的云端。
+            if response != nil { return verified }
+            if !verified.isEmpty { return verified }
+        }
+        return []
+    }
+
+    /// 送 AI 前脱敏：凭据整段打码，手机号、详细门牌、姓名不外发。
+    /// 打不掉的凭据形态由 looksLikePickupText 的凭据词检查整段拦下。
     static func redactingCredentials(_ text: String) -> String {
-        // 连续数字、字母数字混合（AB1234）、空格分组数字（123 456）三种凭据形态都打码；
-        // 打不掉的形态由 looksLikePickupText 的凭据词检查整段拦下，不外发。
         let word = #"(?:验证码|动态密码|动态口令|动态码|安全码|一次性密码|登录码|支付密码|校验码|认证码|短信口令)"#
-        var result = text.replacingOccurrences(
-            of: word + #"[为是：:\s]*[0-9０-９Ａ-Ｚａ-ｚA-Za-z]{4,10}(?=$|[\s，,。；;！!？?、】）\p{Han}])(?![\s，,、]+[0-9０-９Ａ-Ｚａ-ｚA-Za-z])"#,
+        var result = text
+        // 空格分组凭据先整段遮：12 34 56 78 90、123 456 7 都不留尾巴。
+        result = result.replacingOccurrences(
+            of: word + #"[为是：:\s]*[0-9０-９]{1,4}(?:[ ][0-9０-９]{1,4}){1,7}(?=$|[\s，,。；;！!？?、】）\p{Han}])"#,
             with: "凭据已隐藏", options: .regularExpression)
         result = result.replacingOccurrences(
-            of: word + #"[为是：:\s]*[0-9０-９]{2,4}(?:[ ][0-9０-９]{2,4}){1,3}(?=$|[\s，,。；;！!？?、】）\p{Han}])"#,
+            of: word + #"[为是：:\s]*[0-9０-９Ａ-Ｚａ-ｚA-Za-z]{4,10}(?=$|[\s，,。；;！!？?、】）\p{Han}])(?![\s，,、]+[0-9０-９Ａ-Ｚａ-ｚA-Za-z])"#,
             with: "凭据已隐藏", options: .regularExpression)
+        // 手机号（含空格/连字符分组）整段移除。
+        result = result.replacingOccurrences(
+            of: #"(?:联系电话|联系方式|手机号|手机|电话)?[为是：:\s]*1[3-9][0-9０-９](?:[ \-]?[0-9０-９]){8}(?![0-9０-９])"#,
+            with: "电话已隐藏", options: .regularExpression)
+        // 详细门牌：幸福路3号楼101室、3号楼2单元501室等整段移除。
+        result = result.replacingOccurrences(
+            of: #"(?:(?![包裹快递])[\p{Han}]){1,6}(?:路|街|巷|大道|胡同)\s*[0-9０-９]{0,4}\s*号?(?:\s*[0-9０-９]{1,3}\s*(?:号楼|栋|单元|层|楼|室))+"#,
+            with: "地址已隐藏", options: .regularExpression)
+        result = result.replacingOccurrences(
+            of: #"[0-9０-９]{1,3}\s*(?:号楼|栋)(?:\s*[0-9０-９]{1,2}\s*单元)?(?:\s*[0-9０-９]{1,4}\s*室)?"#,
+            with: "地址已隐藏", options: .regularExpression)
+        // 句首姓名（张三，包裹…）：常见姓氏+1–2 字，后接包裹语境才移除。
+        result = result.replacingOccurrences(
+            of: #"^(?:【[^】]*】)?[赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜戚谢邹喻柏水窦章云苏潘葛奚范彭郎鲁韦昌马苗凤花方俞任袁柳酆鲍史唐费廉岑薛雷贺倪汤滕殷罗毕郝邬安常乐于时傅皮卞齐康伍余元卜顾孟平黄和穆萧尹姚邵湛汪祁毛禹狄米贝明臧计伏成戴谈宋茅庞熊纪舒屈项祝董梁杜阮蓝闵席季麻强贾路娄危江童颜郭梅盛林刁钟徐邱骆高夏蔡田樊胡凌霍虞万支柯昝管卢莫经房裘缪干解应宗丁宣贲邓郁单杭洪包诸左石崔吉钮龚程嵇邢滑裴陆荣翁荀羊於惠甄曲家封芮羿储靳汲邴糜松井段富巫乌焦巴弓牧隗山谷车侯宓蓬全郗班仰秋仲伊宫宁仇栾暴甘钭厉戎祖武符刘景詹束龙叶幸司韶郜黎蓟薄印宿白怀蒲邰从鄂索咸籍赖卓蔺屠蒙池乔阴胥能苍双闻莘党翟谭贡劳逄姬申扶堵冉宰郦雍郤璩桑桂濮牛寿通边扈燕冀郏浦尚农温别庄晏柴瞿阎充慕连茹习宦艾鱼容向古易慎戈廖庾终暨居衡步都耿满弘匡国文寇广禄阙东欧殳沃利蔚越夔隆师巩厍聂晁勾敖融冷訾辛阚那简饶空曾毋沙乜养鞠须丰巢关蒯相查后荆红游竺权逯盖益桓公][\p{Han}]{1,2}(?=[，,]\s*(?:您|你的|您的)?(?:包裹|快递))"#,
+            with: "姓名已隐藏", options: .regularExpression)
         return result
     }
 

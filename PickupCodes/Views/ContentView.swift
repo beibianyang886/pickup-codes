@@ -35,6 +35,9 @@ struct ContentView: View {
     @State private var keyboardVisible = false
     /// 圣诞彩蛋祝福卡（12月24–26日每天弹一次）
     @State private var showingChristmasEgg = false
+    /// 满意弹窗（去 GitHub 点 Star，最多问 2 次）
+    @State private var showingStarPrompt = false
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         Group {
@@ -211,10 +214,25 @@ struct ContentView: View {
         // 数据变化统一同步：超时提醒重排 + 小组件快照 + 灵动岛。
         .onChangeCompat(of: store.persistedRevision) { _ in
             if store.readyToSync { ReminderService.sync(codes: codes) }
+            StarPrompt.record(total: codes.count,
+                              picked: codes.filter(\.isPickedUp).count)
+            Task { await maybeShowStarPrompt() }
+        }
+        .alert("用得顺手吗？", isPresented: $showingStarPrompt) {
+            Button("去点星标") {
+                StarPrompt.finish()
+                openURL(StarPrompt.repoURL)
+            }
+            Button("稍后再说") { StarPrompt.snooze() }
+            Button("不再提示", role: .cancel) { StarPrompt.finish() }
+        } message: {
+            Text("取件通是开源免费的。如果它帮你省了翻短信的时间，可以去 GitHub 点个 Star 支持一下。")
         }
         .task {
             applyWidgetPickedQueue()
             if store.readyToSync { ReminderService.sync(codes: codes) }
+            StarPrompt.record(total: codes.count,
+                              picked: codes.filter(\.isPickedUp).count)
         }
         // 保持前台时也要跨过时段边界。只等下一个边界，退到后台或改设置时取消。
         .task(id: activeWindow) {
@@ -284,6 +302,24 @@ struct ContentView: View {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
                     showingChristmasEgg = true
                 }
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+    }
+
+    /// 满意弹窗：成功导入/取件后才考虑，等开屏、导入核对、更新弹窗、
+    /// 圣诞彩蛋、配置引导都结束再弹，不叠弹；等不到就放弃本次。
+    @MainActor
+    private func maybeShowStarPrompt() async {
+        guard StarPrompt.shouldShow(), !showingStarPrompt else { return }
+        for _ in 0..<40 {
+            if !showingSplash && importReview == nil && pendingUpdate == nil
+                && !showingOnboarding && !showingChristmasEgg
+                && store.storageWarning == nil {
+                guard StarPrompt.shouldShow() else { return }
+                StarPrompt.markShown()
+                showingStarPrompt = true
                 return
             }
             try? await Task.sleep(for: .milliseconds(500))

@@ -21,6 +21,14 @@ struct ParsedPickup: Identifiable, Equatable {
         (!carrier.isEmpty && !otherCarrier.isEmpty && carrier != otherCarrier) ||
         (note.hasPrefix("尾号") && otherNote.hasPrefix("尾号") && note.prefix(6) != otherNote.prefix(6))
     }
+
+    /// 无驿站名时，两个明确且不同的平台同码更可能是两件包裹，不合并。
+    func platformConflicts(with other: PickupPlatform) -> Bool {
+        station.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && platform != other
+            && platform != .sms && platform != .other
+            && other != .sms && other != .other
+    }
 }
 
 /// 取件短信解析器：覆盖菜鸟/妈妈/多多/兔喜/小兵/蓝店/丰巢/京东等驿站与
@@ -218,18 +226,49 @@ enum PickupCodeParser {
         })
     }
 
+    /// 同批同码同站先合并字段再去重：到件短信与催取短信一起导入时，
+    /// 截止时间取较早者、滞留状态保留，不因顺序丢失。
     static func deduplicated(_ items: [ParsedPickup]) -> [ParsedPickup] {
-        var seen: [String: [ParsedPickup]] = [:]
         var results: [ParsedPickup] = []
         for item in items {
-            let key = item.code + "\u{1F}" + item.station
-            if seen[key]?.contains(where: { !item.differentParcel(carrier: $0.carrier, note: $0.note) }) == true {
-                continue
+            if let index = results.firstIndex(where: {
+                $0.code == item.code && $0.station == item.station
+                    && !item.differentParcel(carrier: $0.carrier, note: $0.note)
+                    && !item.platformConflicts(with: $0.platform)
+            }) {
+                results[index] = merged(results[index], item)
+            } else {
+                results.append(item)
             }
-            seen[key, default: []].append(item)
-            results.append(item)
         }
         return results
+    }
+
+    private static func merged(_ first: ParsedPickup, _ second: ParsedPickup) -> ParsedPickup {
+        var result = first
+        if result.carrier.isEmpty { result.carrier = second.carrier }
+        if result.platform == .sms || result.platform == .other { result.platform = second.platform }
+        // 截止时间冲突取较早者先预警。
+        switch (result.freeUntil, second.freeUntil) {
+        case let (a?, b?): result.freeUntil = min(a, b)
+        case (nil, let b?): result.freeUntil = b
+        default: break
+        }
+        let urgentWords = ["滞留", "即将超时", "免费保管即将", "已超时", "已逾期"]
+        let secondUrgent = urgentWords.contains(where: second.rawText.contains)
+        if secondUrgent || urgentWords.contains(where: first.rawText.contains),
+           !result.note.contains("即将超时") {
+            result.note = result.note.isEmpty ? "即将超时" : result.note + " · 即将超时"
+        }
+        if result.note.isEmpty { result.note = second.note }
+        // 原文优先保留带截止/滞留信息的那条，详情页能看到催取原文。
+        if secondUrgent || (first.freeUntil == nil && second.freeUntil != nil) {
+            if !second.rawText.isEmpty { result.rawText = second.rawText }
+        } else if result.rawText.isEmpty {
+            result.rawText = second.rawText
+        }
+        result.aiParsed = first.aiParsed && second.aiParsed
+        return result
     }
 
     /// 本地与 AI 结果共用明确的短信边界，避免从其他短信借用上下文。

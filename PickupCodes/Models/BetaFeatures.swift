@@ -87,22 +87,29 @@ enum LockerDeadline {
 
     /// 「免费保管至明天18:00」「明天上午9点」「今晚22点」等相对日写法，按导入时刻换算。
     private static func relativeDayDeadline(_ input: String, now: Date, calendar: Calendar) -> Date? {
-        let pattern = #"(?:免费(?:保管|存放|保存|寄存)?(?:期)?(?:截止至|截至|截止|至|到)?[为是: ]*)(今天|今日|今晚|明天|明日|明早|后天)\s*(上午|下午|晚上|晚|中午)?\s*(\d{1,2})(?:[:：](\d{2})|[点时](\d{1,2})?分?)(?!\d)"#
+        let pattern = #"(?:免费(?:保管|存放|保存|寄存)?(?:期)?(?:截止至|截至|截止|至|到)?[为是: ]*)(今天|今日|今晚|明天|明日|明早|明晚|后天)\s*(上午|下午|晚上|晚|中午)?\s*(\d{1,2})(?:[:：](\d{2})|[点时](半|(\d{1,2})分?)?)(?!\d)"#
         guard let re = try? NSRegularExpression(pattern: pattern),
               let match = re.firstMatch(in: input, range: NSRange(input.startIndex..., in: input)),
               let dayRange = Range(match.range(at: 1), in: input),
               let hourRange = Range(match.range(at: 3), in: input),
               var hour = Int(input[hourRange]) else { return nil }
-        let minuteText = Range(match.range(at: 4), in: input).map { String(input[$0]) }
-            ?? Range(match.range(at: 5), in: input).map { String(input[$0]) }
-        let minute = minuteText.flatMap(Int.init) ?? 0
-        // 下午/晚上/今晚的 1–11 点按 13–23 点理解；上午/明早保持原值。
+        let minute: Int
+        if Range(match.range(at: 5), in: input).map({ String(input[$0]) }) == "半" {
+            minute = 30
+        } else {
+            let minuteText = Range(match.range(at: 4), in: input).map { String(input[$0]) }
+                ?? Range(match.range(at: 6), in: input).map { String(input[$0]) }
+            minute = minuteText.flatMap(Int.init) ?? 0
+        }
+        // 下午/晚上/中午/今晚/明晚的 1–11 点按 13–23 点理解
+        // （明天中午1点=13:00）；上午/明早保持原值。
         let period = Range(match.range(at: 2), in: input).map { String(input[$0]) }
         let dayWord = String(input[dayRange])
-        if (period == "下午" || period == "晚上" || period == "晚" || dayWord == "今晚"),
+        if (period == "下午" || period == "晚上" || period == "晚" || period == "中午"
+            || dayWord == "今晚" || dayWord == "明晚"),
            (1...11).contains(hour) { hour += 12 }
         guard (0...23).contains(hour), (0...59).contains(minute) else { return nil }
-        let offset = ["今天": 0, "今日": 0, "今晚": 0, "明天": 1, "明日": 1, "明早": 1, "后天": 2][dayWord] ?? 0
+        let offset = ["今天": 0, "今日": 0, "今晚": 0, "明天": 1, "明日": 1, "明早": 1, "明晚": 1, "后天": 2][dayWord] ?? 0
         guard let day = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: now)),
               let date = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day),
               date >= now.addingTimeInterval(-86400) else { return nil }
@@ -141,5 +148,68 @@ struct PickupShare: Identifiable {
                 .filter { !$0.isEmpty }.joined(separator: "  ") }
             return "\(title) · \(rows.count) 件\n" + codes.joined(separator: "\n")
         }.joined(separator: "\n\n")
+    }
+}
+
+/// 满意弹窗：用过几次后再问要不要去 GitHub 点 Star。
+/// 条件：首次见到本功能满 2 天（老用户升级同样从升级后起算，
+/// 不一打开就弹），且成功导入 ≥3 件或取件 ≥1 次；
+/// 「稍后再说」7 天后再问，最多问 2 次；点过星标/不再提示后永不再弹。
+enum StarPrompt {
+    static let repoURL = URL(string: "https://github.com/beibianyang886/pickup-codes")!
+    private static let firstSeenKey = "starPrompt.firstSeen"
+    private static let countKey = "starPrompt.count"
+    private static let nextKey = "starPrompt.nextEligible"
+    private static let doneKey = "starPrompt.done"
+    private static let baselineTotalKey = "starPrompt.baselineTotal"
+    private static let baselinePickedKey = "starPrompt.baselinePicked"
+    private static let importsKey = "starPrompt.successfulImports"
+    private static let pickupsKey = "starPrompt.successfulPickups"
+
+    /// 记录一次数据变化：总数增加算成功导入，已取数增加算取件。
+    /// 首次调用只建基线（老用户已有数据不算新事件）。
+    static func record(total: Int, picked: Int, now: Date = Date()) {
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: firstSeenKey) == nil {
+            defaults.set(now, forKey: firstSeenKey)
+            defaults.set(total, forKey: baselineTotalKey)
+            defaults.set(picked, forKey: baselinePickedKey)
+            return
+        }
+        let baseTotal = defaults.integer(forKey: baselineTotalKey)
+        let basePicked = defaults.integer(forKey: baselinePickedKey)
+        if total > baseTotal {
+            defaults.set(defaults.integer(forKey: importsKey) + total - baseTotal, forKey: importsKey)
+        }
+        if picked > basePicked {
+            defaults.set(defaults.integer(forKey: pickupsKey) + picked - basePicked, forKey: pickupsKey)
+        }
+        defaults.set(total, forKey: baselineTotalKey)
+        defaults.set(picked, forKey: baselinePickedKey)
+    }
+
+    static func shouldShow(now: Date = Date()) -> Bool {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: doneKey),
+              defaults.integer(forKey: countKey) < 2,
+              let firstSeen = defaults.object(forKey: firstSeenKey) as? Date,
+              now.timeIntervalSince(firstSeen) >= 2 * 86400,
+              defaults.integer(forKey: importsKey) >= 3
+                || defaults.integer(forKey: pickupsKey) >= 1 else { return false }
+        if let next = defaults.object(forKey: nextKey) as? Date, now < next { return false }
+        return true
+    }
+
+    static func markShown() {
+        let defaults = UserDefaults.standard
+        defaults.set(defaults.integer(forKey: countKey) + 1, forKey: countKey)
+    }
+
+    static func snooze(now: Date = Date()) {
+        UserDefaults.standard.set(now.addingTimeInterval(7 * 86400), forKey: nextKey)
+    }
+
+    static func finish() {
+        UserDefaults.standard.set(true, forKey: doneKey)
     }
 }

@@ -3,6 +3,8 @@
 
 # 取件通 PickupCodes
 
+[![Featured on 新趣集](https://xinquji.com/badge/863326.svg?theme=dark)](https://xinquji.com/posts/863326?utm_source=badge&utm_medium=referral)
+
 当前正式版见 [Releases](https://github.com/beibianyang886/pickup-codes/releases/latest)（版本号 v1.0.N，N 与 build 号一致）。
 
 集合各平台快递取件码的 iOS App，并可一键跳转各平台取件码页。个人自用。

@@ -48,7 +48,7 @@ enum RecognitionFlowTests {
         check(PickupCodeParser.parse("【妈妈驿站】您的快递已到阳光小区妈妈驿站，取件码123456。")?.station == "阳光小区妈妈驿站", "保留具体地址")
         check(PickupCodeParser.parse("【多多驿站】中通快递已到，提货码ABC1234。")?.platform == .pinduoduo, "物流兜底不抢平台")
         check(PickupCodeParser.parse("【菜鸟驿站】拼多多包裹由京东快递配送，取件码123456")?.platform == .pinduoduo, "购物平台优先")
-        check(PickupCodeParser.parse("【菜鸟驿站】中通快递已到，取件码123456，优惠券，退订回T")?.platform == .taobao, "营销尾注不误杀")
+        check(PickupCodeParser.parse("【菜鸟驿站】中通快递已到，取件码123456，优惠券，退订回T")?.code == "123456", "营销尾注不误杀")
         let mixed = "【京东】包裹已到，运单号JD123456，取件码789012，验证码AB123456，请勿泄露"
         check(PickupCodeParser.parseAll(mixed).map(\.code) == ["789012"] && PickupCodeParser.parse(mixed)?.rawText == "", "运单及字母验证码")
         check(PickupCodeParser.parseAll("包裹已到，另有包裹JD663209在途。").isEmpty, "只有在途编号")

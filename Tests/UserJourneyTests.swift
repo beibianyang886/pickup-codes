@@ -192,7 +192,7 @@ struct UserJourneyTests {
         let headerLine = PickupCodeParser.parseAll("【多多驿站】您的包裹已到站，取件码 5-3-9021，请于今晚22点前凭码取件，免费保管至明天20:00")
         check(headerLine.first?.station == "多多驿站" && headerLine.first?.platform == .pinduoduo, "抬头驿站与平台")
         let lockerLine = PickupCodeParser.parseAll("包裹已入丰巢柜，柜号C12，开柜密码 731905，24小时内免费，超时收费")
-        check(lockerLine.first?.station == "丰巢柜", "驿站去入前缀")
+        check(lockerLine.first?.station == "丰巢快递柜", "驿站去入前缀")
         let shots = AutoImport.screenshotCandidates(PickupCodeParser.parseAll(sms) + PickupCodeParser.parseAll(sms + another))
         check(shots.count == 2 && shots.allSatisfy { $0.rawText.isEmpty }, "截图批量去重并移除原文")
         let undoStore = PickupStore(support: root.appendingPathComponent("undo"))

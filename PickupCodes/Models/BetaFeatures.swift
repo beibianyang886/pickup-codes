@@ -70,6 +70,16 @@ enum LockerDeadline {
         if let relative = relativeDayDeadline(input, now: now, calendar: calendar) {
             return relative
         }
+        // 「48小时后开始收费」：收费起点明确，按导入时刻起算；
+        // 「免费保管24小时」无明确起点仍不猜（见下方注释）。
+        if let hours = firstNumber(pattern: #"(\d{1,3})\s*小时后(?:开始)?收费"#, in: input),
+           (1...720).contains(hours) {
+            return now.addingTimeInterval(TimeInterval(hours) * 3600)
+        }
+        // 「12月27日前未取将退回」：明确月日+退回语境，无时刻按当日 23:59。
+        if let returned = returnDeadline(input, now: now, calendar: calendar) {
+            return returned
+        }
         let pattern = #"(?:免费(?:保管|存放|保存|寄存)?(?:期)?(?:截止至|截至|到期时间|截止|至|到)|收费开始时间)[为是: ]*(?:(\d{4})[年/-])?(\d{1,2})[月/-](\d{1,2})日?\s*(\d{1,2}):(\d{2})(?!\d)"#
         guard let re = try? NSRegularExpression(pattern: pattern),
               let match = re.firstMatch(in: input, range: NSRange(input.startIndex..., in: input)) else { return nil }
@@ -85,9 +95,33 @@ enum LockerDeadline {
         return date
     }
 
+    private static func firstNumber(pattern: String, in input: String) -> Int? {
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let match = re.firstMatch(in: input, range: NSRange(input.startIndex..., in: input)),
+              let range = Range(match.range(at: 1), in: input) else { return nil }
+        return Int(input[range])
+    }
+
+    private static func returnDeadline(_ input: String, now: Date, calendar: Calendar) -> Date? {
+        let pattern = #"(?:(\d{4})[年/-])?(\d{1,2})[月/-](\d{1,2})日?(?:\s*(\d{1,2}):(\d{2}))?\s*前?(?:未取|未领取|逾期|将退回|退回|将被退回)"#
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let match = re.firstMatch(in: input, range: NSRange(input.startIndex..., in: input)) else { return nil }
+        func number(_ i: Int) -> Int? {
+            Range(match.range(at: i), in: input).flatMap { Int(input[$0]) }
+        }
+        guard let month = number(2), let day = number(3) else { return nil }
+        var year = number(1) ?? calendar.component(.year, from: now)
+        if number(1) == nil && month == 1 && calendar.component(.month, from: now) == 12 { year += 1 }
+        let parts = DateComponents(year: year, month: month, day: day,
+                                   hour: number(4) ?? 23, minute: number(5) ?? 59)
+        guard parts.isValidDate(in: calendar), let date = calendar.date(from: parts),
+              date >= now.addingTimeInterval(-86400), date < now.addingTimeInterval(366 * 86400) else { return nil }
+        return date
+    }
+
     /// 「免费保管至明天18:00」「明天上午9点」「今晚22点」等相对日写法，按导入时刻换算。
     private static func relativeDayDeadline(_ input: String, now: Date, calendar: Calendar) -> Date? {
-        let pattern = #"(?:免费(?:保管|存放|保存|寄存)?(?:期)?(?:截止至|截至|截止|至|到)?[为是: ]*)(今天|今日|今晚|明天|明日|明早|明晚|后天)\s*(上午|下午|晚上|晚|中午)?\s*(\d{1,2})(?:[:：](\d{2})|[点时](半|(\d{1,2})分?)?)(?!\d)"#
+        let pattern = #"(?:(?:免费(?:保管|存放|保存|寄存)?(?:期)?(?:截止至|截至|截止|至|到)?|请于|请在|务必于|最迟|截止至|截至)[为是: ]*)(今天|今日|今晚|明天|明日|明早|明晚|后天)\s*(上午|下午|晚上|晚|中午)?\s*(\d{1,2})(?:[:：](\d{2})|[点时](半|(\d{1,2})分?)?)(?!\d)"#
         guard let re = try? NSRegularExpression(pattern: pattern),
               let match = re.firstMatch(in: input, range: NSRange(input.startIndex..., in: input)),
               let dayRange = Range(match.range(at: 1), in: input),

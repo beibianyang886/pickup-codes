@@ -58,7 +58,9 @@ enum PickupCodeParser {
     private static let stationKeywords = [
         "菜鸟驿站", "妈妈驿站", "多多驿站", "兔喜生活驿站", "兔喜生活", "兔喜驿站",
         "小兵驿站", "快宝驿站", "熊猫快收", "邻里驿站", "驿收发", "溪鸟驿站",
-        "京东驿站", "京东派", "快递超市", "丰巢快递柜", "丰巢柜", "格格货栈",
+        "京东驿站", "京东派", "快递超市", "丰巢快递柜", "丰巢智能柜", "丰巢柜",
+        "京东快递柜", "京东柜", "格格货栈", "快递服务中心", "大学城快递站",
+        "物业办公室", "物业前台", "公司前台", "门卫室", "保安亭", "快递站",
         "近邻宝", "康泰快递柜", "速递易", "收件宝", "递易", "喵站",
         "蓝店", "代收点", "自提点", "服务站", "快递柜", "自提柜", "智能柜",
         "包裹柜", "小卖部", "便利店", "超市", "驿站"
@@ -96,7 +98,22 @@ enum PickupCodeParser {
     /// 截图 OCR 按视觉行输出，中文词常被换行或空格拆开（如「取\n件码：246810」
     /// 「取 件 码」），标签正则要求连写会漏识别纯数字码。解析前去掉汉字之间的
     /// 空白；标点、数字、字母两侧的空白保留，不影响分段与原文形态。
-    private static func normalizeOCRSpacing(_ text: String) -> String {
+    /// 繁体短信先归一成简体再匹配（菜鳥驛站/取件碼/南門），原文由调用处恢复。
+    private static func simplified(_ text: String) -> String {
+        let map: [Character: Character] = [
+            "鳥": "鸟", "驛": "驿", "碼": "码", "門": "门", "櫃": "柜", "遞": "递",
+            "達": "达", "領": "领", "請": "请", "時": "时", "間": "间", "貨": "货",
+            "團": "团", "購": "购", "點": "点", "學": "学", "業": "业", "區": "区",
+            "樓": "楼", "東": "东", "車": "车", "馬": "马", "龍": "龙", "豐": "丰",
+            "巢": "巢", "郵": "邮", "運": "运", "輸": "输", "開": "开", "關": "关",
+            "滯": "滞", "費": "费", "過": "过", "期": "期", "裡": "里", "這": "这",
+            "個": "个", "們": "们", "為": "为", "與": "与", "後": "后", "來": "来"
+        ]
+        return String(text.map { map[$0] ?? $0 })
+    }
+
+    private static func normalizeOCRSpacing(_ rawText: String) -> String {
+        let text = simplified(rawText)
         func isCJK(_ character: Character) -> Bool {
             character.unicodeScalars.allSatisfy {
                 (0x4E00...0x9FFF).contains($0.value) || (0x3400...0x4DBF).contains($0.value)
@@ -232,7 +249,10 @@ enum PickupCodeParser {
         var results: [ParsedPickup] = []
         for item in items {
             if let index = results.firstIndex(where: {
-                $0.code == item.code && $0.station == item.station
+                $0.code == item.code
+                    // 同码催取常不带驿站名：一边无站一边有站视为同一件合并，
+                    // 两边都有站且不同仍是两件（同码不同站不吞）。
+                    && ($0.station == item.station || $0.station.isEmpty || item.station.isEmpty)
                     && !item.differentParcel(carrier: $0.carrier, note: $0.note)
                     && !item.platformConflicts(with: $0.platform)
             }) {
@@ -246,6 +266,7 @@ enum PickupCodeParser {
 
     private static func merged(_ first: ParsedPickup, _ second: ParsedPickup) -> ParsedPickup {
         var result = first
+        if result.station.isEmpty { result.station = second.station }
         if result.carrier.isEmpty { result.carrier = second.carrier }
         if result.platform == .sms || result.platform == .other { result.platform = second.platform }
         // 截止时间冲突取较早者先预警。
@@ -332,8 +353,10 @@ enum PickupCodeParser {
     }
 
     private static let transit = ["正在派件", "派送中", "正在派送", "即将送达", "已发货", "已揽收", "运输中", "正在配送", "配送中", "在途"]
+    // 到站动词才算已到站；「取件码」等标签词在途短信也会带，不能放行在途拦截。
     private static let arrived = ["已到", "已放入", "已存入", "已暂存", "已入库", "已入柜",
-                                  "请取件", "取件码", "开柜码", "提货码", "自提码", "取货码", "取件密码", "开柜密码"]
+                                  "已到达", "已送达", "请取件", "请凭码", "滞留"]
+    private static let codeLabels = ["取件码", "开柜码", "提货码", "自提码", "取货码", "取件密码", "开柜密码"]
     static func transitOnly(_ text: String) -> Bool {
         transit.contains(where: text.contains) && !arrived.contains(where: text.contains)
     }
@@ -344,7 +367,8 @@ enum PickupCodeParser {
             return !disclaimer.contains(where: text.contains)
         }
         // 驿站代签后仍需取件，只有纯签收通知才排除。
-        return text.contains("已签收") && !arrived.contains(where: text.contains) && !text.contains("请凭")
+        return text.contains("已签收") && !arrived.contains(where: text.contains)
+            && !codeLabels.contains(where: text.contains) && !text.contains("请凭")
     }
 
     /// 识别候选所在的分句，不能借相邻包裹的“已到”放行运单、凭据或在途编号。
@@ -381,7 +405,7 @@ enum PickupCodeParser {
         let platform = detectPlatform(from: cleaned)
         let note = extractNote(from: cleaned)
         let rawText = segment.trimmingCharacters(in: .whitespacesAndNewlines)
-        let deadline = cleaned.contains("免费") || cleaned.contains("收费开始") ? LockerDeadline.detect(cleaned) : nil
+        let deadline = LockerDeadline.detect(cleaned)
         return codes.map {
             ParsedPickup(code: $0, station: station, carrier: carrier,
                          platform: platform, note: note, rawText: rawText, freeUntil: deadline)
@@ -609,7 +633,11 @@ enum PickupCodeParser {
                 .trimmingCharacters(
                 in: CharacterSet(charactersIn: "-－ "))
                 .folding(options: .widthInsensitive, locale: nil).uppercased()
-            guard isValidCode(code), seen.insert(code).inserted else { return }
+            guard isValidCode(code), !seen.contains(code) else { return }
+            // 显式码与裸码重叠命中（如取件码4-2-9910A 与裸码4-2-9910）只留先命中的
+            // 更完整一条，重叠 occurrence 进切段会让 Range 崩溃。
+            guard !found.contains(where: { $0.range.overlaps(range) }) else { return }
+            seen.insert(code)
             found.append((code, range))
         }
         for pattern in explicitCodePatterns {
@@ -682,6 +710,8 @@ enum PickupCodeParser {
     private static let explicitCodePatterns: [NSRegularExpression] = [
         // 取件码8-2-3456 / 取件码为123456 / 提货码：88231 / 开柜码654321 / 自提码A12345
         "(?:取件码|提货码|出库码|自提码|开柜码|取货码|柜码|取件号|提货号|取件密码|提货密码|开柜密码|取货密码|取货编号|取件编号|提货编号)】?(?:分别)?(?:为|是)?[：:\\s-－]*\(openQuote)\\s*([\(alphanumerics)][-－−‐‑–—\(alphanumerics)]{2,15})(?![-－−‐‑–—\(alphanumerics)])",
+        // 口语「码是663210」（物业办公室了，码是…）；验证码是…由 excludesCode 拦截
+        "(?:^|[，。,；;\\s])码[是为][：:\\s]*([\(alphanumerics)][-－−‐‑–—\(alphanumerics)]{3,15})(?![-－−‐‑–—\(alphanumerics)])",
         // 凭5-2-7788取件 / 凭取件码123456取件
         "凭(?:取件码|取件密码|密码|码)?\\s*\(openQuote)\\s*([\(alphanumerics)][-－−‐‑–—\(alphanumerics)]{3,15})\(closeQuote)\\s*(?:取件|提货|开柜|来拿|领取|取走|到|至|前往)",
         // 凭码/输入/扫码 123456 取件
@@ -693,7 +723,7 @@ enum PickupCodeParser {
     /// 裸格式：必须有取件上下文
     private static let bareCodePatterns: [NSRegularExpression] = [
         // 数字或字母货架号 8-2-3456 / A-1-2345
-        "(?<![-－−‐‑–—\(alphanumerics)])((?:[\(digits)]{1,3}|[\(letters)])[-－−‐‑–—][\(digits)]{1,3}[-－−‐‑–—][\(digits)]{3,6})(?![-－−‐‑–—\(digits)])",
+        "(?<![-－−‐‑–—\(alphanumerics)])((?:[\(digits)]{1,3}|[\(letters)])[-－−‐‑–—][\(digits)]{1,3}[-－−‐‑–—][\(digits)]{3,6}[\(letters)]?)(?![-－−‐‑–—\(alphanumerics)])",
         // 「123456」引号包裹
         "[「『\"＂]([\(digits)][-－−‐‑–—\(digits)]{3,11})[」』\"＂]",
         // 裸复合区域码 大件区-12 / 冷链-05（需取件上下文，见调用处）
@@ -780,7 +810,7 @@ enum PickupCodeParser {
         var body = text
         for brand in ["菜鸟驿站", "多多驿站", "京东驿站", "妈妈驿站",
                       "兔喜驿站", "小兵驿站", "快宝驿站", "邻里驿站",
-                      "溪鸟驿站", "丰巢快递柜", "京东快递柜"] {
+                      "溪鸟驿站", "丰巢快递柜", "京东快递柜", "京东柜"] {
             body = body.replacingOccurrences(of: brand, with: "")
         }
         if let platform = platformKeyword(in: body) {
@@ -800,7 +830,7 @@ enum PickupCodeParser {
         let options: [(keyword: String, platform: PickupPlatform)] = [
             ("拼多多", .pinduoduo), ("多多驿站", .pinduoduo),
             ("多多买菜", .pinduoduo),
-            ("淘宝", .taobao), ("天猫", .taobao), ("菜鸟", .taobao),
+            ("淘宝", .taobao), ("天猫", .taobao),
             ("京东", .jd),
             ("抖音", .douyin)
         ]
@@ -857,6 +887,7 @@ enum PickupCodeParser {
                                           "已寄存至", "寄存至", "寄存在", "已放入", "放入",
                                           "已存入", "存入", "投递至", "已送至", "送至",
                                           "存放在", "放在", "已到达", "到达", "已到", "位于",
+                                          "滞留提醒", "滞留", "商品已到达", "商品已到", "商品",
                                           "放至", "存至", "投递", "已入", "放", "入"]
 
     private static let sentenceMarkers = ["包裹", "快件", "您的", "已存入", "已放入",
@@ -892,13 +923,22 @@ enum PickupCodeParser {
                 changed = true
             }
         }
+        // 「多多买菜商品已到自提点」：动词前的品牌/商品词不是网点名，只留自提点。
+        for marker in ["商品已到达", "商品已到", "已到达", "已到"] {
+            if let range = station.range(of: marker) {
+                let tail = String(station[range.upperBound...])
+                if tail.count >= 2 { station = tail }
+                break
+            }
+        }
         return station.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// 只描述网点类型、不含品牌信息的泛词，不能单独当网点名。
     private static let genericStationWords: Set<String> = [
         "驿站", "快递柜", "代收点", "自提点", "服务站", "自提柜",
-        "智能柜", "包裹柜", "小卖部", "便利店", "超市", "快递超市"
+        "智能柜", "包裹柜", "小卖部", "便利店", "超市", "快递超市",
+        "前台", "物业", "快递站", "快递服务中心"
     ]
 
     /// 命中范围是否位于【…】/「…」抬头或书名号内。
@@ -928,7 +968,26 @@ enum PickupCodeParser {
             && !junk.contains(where: { name.contains($0) })
     }
 
+    /// 柜类品牌写法归一：丰巢柜/丰巢智能柜/丰巢/小区门口丰巢柜同一组，
+    /// 京东柜=京东快递柜；东门/西门等具体位置前缀保留不合并。
+    private static func normalizedStationName(_ name: String) -> String {
+        var result = name
+        for generic in ["小区门口", "楼下", "门口"] where result.hasPrefix(generic) {
+            result = String(result.dropFirst(generic.count))
+        }
+        for variant in ["丰巢智能柜", "丰巢快递柜", "丰巢柜"] {
+            result = result.replacingOccurrences(of: variant, with: "丰巢快递柜")
+        }
+        if result == "丰巢" { result = "丰巢快递柜" }
+        result = result.replacingOccurrences(of: "京东柜", with: "京东快递柜")
+        return result
+    }
+
     private static func extractStation(from text: String) -> String {
+        normalizedStationName(rawExtractStation(from: text))
+    }
+
+    private static func rawExtractStation(from text: String) -> String {
         if let point = firstMatch(pattern: pointLabelPattern, in: text) {
             let name = cleanStation(point)
             // 「网点：营业时间9:00」「代收点：已关闭」「自提点：东门取件」不是网点名

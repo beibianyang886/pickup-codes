@@ -178,8 +178,7 @@ enum AIParser {
                                 providers: inout Providers?) async -> [ParsedPickup] {
         guard !rules.blocks(segment) else { return [] }
         // 截止时间先在本机从原文提取：脱敏清空原文后不连带丢掉提醒。
-        let localDeadline = segment.contains("免费") || segment.contains("收费开始")
-            ? LockerDeadline.detect(segment) : nil
+        let localDeadline = LockerDeadline.detect(segment)
         let safe = redactingCredentials(segment)
         guard looksLikePickupText(safe, rules: rules) else { return [] }
         if providers == nil { providers = Providers.live(allowCloud: allowCloud) }
@@ -196,8 +195,7 @@ enum AIParser {
                 if safe != segment { verified[index].rawText = "" }
                 let own = verified[index].rawText
                 verified[index].freeUntil = localDeadline
-                    ?? ((own.contains("免费") || own.contains("收费开始"))
-                        ? LockerDeadline.detect(own) : nil)
+                    ?? LockerDeadline.detect(own)
             }
             recordTrigger(channel: channel, source: source, success: !verified.isEmpty, count: verified.count)
             // 本机正常返回空结果也视为完成，只有调用失败才考虑用户启用的云端。

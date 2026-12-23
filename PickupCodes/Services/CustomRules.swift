@@ -126,10 +126,10 @@ struct CustomRules {
     /// 驿站和物流品牌仅做兜底，明写的购物平台优先。
     static let presetRules: [Rule] = [
         .init(keyword: "多多驿站", station: "", platform: "拼多多"),
-        .init(keyword: "菜鸟驿站", station: "", platform: "淘宝/菜鸟"),
+        .init(keyword: "菜鸟驿站", station: ""),
         .init(keyword: "京东派", station: "", platform: "京东"),
         .init(keyword: "京东驿站", station: "", platform: "京东"),
-        .init(keyword: "丰巢", station: "丰巢柜"),
+        .init(keyword: "丰巢", station: "丰巢快递柜"),
         .init(keyword: "妈妈驿站", station: "妈妈驿站"),
         .init(keyword: "兔喜生活", station: "兔喜生活"),
         .init(keyword: "兔喜快递", station: "兔喜快递超市"),

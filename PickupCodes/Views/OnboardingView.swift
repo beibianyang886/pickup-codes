@@ -37,6 +37,7 @@ struct OnboardingView: View {
     @State private var page = 0
     @State private var rulesSyncMessage = ""
     @State private var showingAISettings = false
+    @AppStorage(AIParser.freeProxyEnabledKey) private var freeProxyEnabled = false
     private let totalPages = onboardSteps.count + 2 // 5 步 + 识别增强页 + 图片教程页
 
     var body: some View {
@@ -188,11 +189,18 @@ struct OnboardingView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Label("AI 兜底", systemImage: "sparkles")
                         .font(.headline)
-                    Text("本地规则识别不了的短信，可开 AI 增强解析兜底：设备支持时用本机 AI（数据不出手机）；不支持可配云端 DeepSeek，自备 Key。当前本机 AI：\(AIParser.onDeviceStatusText)。")
+                    Text("本地规则识别不了的短信，可开 AI 增强解析兜底：设备支持时用本机 AI（数据不出手机）；不支持可配云端 DeepSeek 自备 Key，或开启免费体验（默认关）。当前本机 AI：\(AIParser.onDeviceStatusText)。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineSpacing(4)
-                    Text("隐私：云端只发送脱敏后的短信片段（验证码、电话、详细住址会先遮掉），Key 只存本机钥匙串，不随备份导出。")
+                    Toggle("免费体验 AI 解析", isOn: $freeProxyEnabled)
+                        .disabled(!AIParser.freeProxyConfigured)
+                    if !AIParser.freeProxyConfigured {
+                        Text("免费体验即将上线：服务部署中，暂不可开启。")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Text("隐私：云端与免费体验都只发送脱敏后的短信片段（验证码、电话、详细住址会先遮掉）；免费体验经开发者服务器转发第三方 AI 服务，服务器不存短信。Key 只存本机钥匙串，不随备份导出。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineSpacing(4)

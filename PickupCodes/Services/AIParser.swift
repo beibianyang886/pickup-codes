@@ -19,8 +19,20 @@ enum AIParser {
     static let cloudEnabledKey = "ai.cloudEnabled"
     static let cloudBaseURLKey = "ai.cloudBaseURL"
     static let cloudModelKey = "ai.cloudModel"
+    static let freeProxyEnabledKey = "ai.freeProxyEnabled"
+    /// 免费体验代理端点（Cloudflare Worker）。代理部署后填 workers.dev 地址再发一版启用；
+    /// 为空时开关不可用、界面提示即将上线，绝不假装能用。
+    static let freeProxyEndpoint = ""
+    /// 与 Worker 的 APP_SHARED_SECRET 一致。写在 App 里可被逆向，只是防滥用
+    /// 摩擦层，不是安全边界；真防线是服务端限流+固定 prompt+形态校验。
+    static let freeProxySharedSecret = "64016249d197deb8bba4ce5bea8b239c"
+    static var freeProxyConfigured: Bool { !freeProxyEndpoint.isEmpty }
+    static var freeProxyEnabled: Bool {
+        UserDefaults.standard.bool(forKey: freeProxyEnabledKey)
+    }
     private static let keychainService = "com.chris.pickupcodes.ai"
     private static let keychainAccount = "cloudAPIKey"
+    private static let deviceIDAccount = "freeProxyDeviceID"
 
     static var cloudEnabled: Bool {
         UserDefaults.standard.bool(forKey: cloudEnabledKey)
@@ -46,6 +58,7 @@ enum AIParser {
 
     static var anyAvailable: Bool {
         onDeviceAvailable || (cloudEnabled && !(cloudAPIKey ?? "").isEmpty)
+            || (freeProxyConfigured && freeProxyEnabled)
     }
 
     /// 本机 AI 状态文案：区分不支持 / 未开启 / 模型未就绪，不一律报不支持。
@@ -117,6 +130,7 @@ enum AIParser {
         typealias Parse = (String) async -> [ParsedPickup]?
         var device: Parse?
         var cloud: Parse?
+        var freeProxy: Parse?
 
         static func live(allowCloud: Bool) -> Providers {
             var providers = Providers()
@@ -127,6 +141,17 @@ enum AIParser {
                 providers.cloud = { input in
                     guard cloudEnabled, cloudBaseURL == endpoint else { return nil }
                     return await cloudParse(input, baseURL: endpoint, key: key, model: model) {
+                        try await URLSession.shared.data(for: $0)
+                    }
+                }
+            }
+            // 第四档免费体验：默认关、用户引导开启；端点未配置（代理未部署）时不构造。
+            if allowCloud && freeProxyConfigured && freeProxyEnabled {
+                providers.freeProxy = { input in
+                    guard freeProxyEnabled else { return nil }
+                    return await freeProxyParse(input, endpoint: freeProxyEndpoint,
+                                                secret: freeProxySharedSecret,
+                                                deviceID: freeProxyDeviceID) {
                         try await URLSession.shared.data(for: $0)
                     }
                 }
@@ -184,7 +209,9 @@ enum AIParser {
         if providers == nil { providers = Providers.live(allowCloud: allowCloud) }
         guard let active = providers else { return [] }
         let input = String(safe.prefix(4000))
-        let choices = [("本机", active.device), ("云端", allowCloud ? active.cloud : nil)]
+        // 顺序：本机 → 自带 Key 云端 → 免费体验代理。填了自己 Key 的永远先走自己的。
+        let choices = [("本机", active.device), ("云端", allowCloud ? active.cloud : nil),
+                       ("免费体验", allowCloud ? active.freeProxy : nil)]
         for (source, parse) in choices {
             guard let parse, !Task.isCancelled else { continue }
             let response = await parse(input)
@@ -399,6 +426,133 @@ enum AIParser {
               let message = choices.first?["message"] as? [String: Any],
               let content = message["content"] as? String else { return nil }
         return decode(content, rawText: text)
+    }
+
+    // MARK: 免费体验代理（第四档）
+
+    /// 设备随机 ID：首次生成存 Keychain，不随备份导出；服务端按它做每日限流。
+    static var freeProxyDeviceID: String {
+        #if canImport(Security)
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: deviceIDAccount,
+            kSecReturnData as String: true,
+        ]
+        var item: CFTypeRef?
+        if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+           let data = item as? Data, let existing = String(data: data, encoding: .utf8),
+           !existing.isEmpty {
+            return existing
+        }
+        let created = UUID().uuidString
+        var add = query
+        add.removeValue(forKey: kSecReturnData as String)
+        add[kSecValueData as String] = Data(created.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(add as CFDictionary, nil)
+        return created
+        #else
+        let key = "ai.freeProxyDeviceID.fallback"
+        if let existing = UserDefaults.standard.string(forKey: key) { return existing }
+        let created = UUID().uuidString
+        UserDefaults.standard.set(created, forKey: key)
+        return created
+        #endif
+    }
+
+    /// sig = hex(HMAC-SHA256(secret, deviceId + "." + ts + "." + sha256hex(text)))
+    /// 与 worker.js 对齐；共享密钥只是防滥用摩擦层（见常量注释）。
+    static func freeProxySignature(deviceID: String, ts: Int64, text: String, secret: String) -> String {
+        let message = "\(deviceID).\(ts).\(sha256Hex(Data(text.utf8)))"
+        return hmacSHA256Hex(key: Data(secret.utf8), message: Data(message.utf8))
+    }
+
+    static func freeProxyParse(_ text: String, endpoint: String, secret: String, deviceID: String,
+                               now: Date = Date(),
+                               send: (URLRequest) async throws -> (Data, URLResponse)) async -> [ParsedPickup]? {
+        guard let base = URL(string: endpoint.trimmingCharacters(in: .whitespacesAndNewlines)),
+              base.scheme?.lowercased() == "https", base.host?.isEmpty == false,
+              base.user == nil, base.password == nil, base.query == nil, base.fragment == nil else { return nil }
+        let ts = Int64(now.timeIntervalSince1970 * 1000)
+        var request = URLRequest(url: base.appendingPathComponent("parse"), timeoutInterval: 8)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body: [String: Any] = [
+            "text": text,
+            "deviceId": deviceID,
+            "ts": ts,
+            "sig": freeProxySignature(deviceID: deviceID, ts: ts, text: text, secret: secret),
+        ]
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        // 限流/上游失败一律 nil 静默降级，不阻塞导入、不弹窗。
+        guard let (data, response) = try? await send(request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let content = String(data: data, encoding: .utf8) else { return nil }
+        return decode(content, rawText: text)
+    }
+
+    // 纯 Swift SHA-256/HMAC：Linux 回归测试无 CryptoKit，与 Worker 向量对齐靠它。
+    static func sha256Hex(_ data: Data) -> String {
+        sha256(data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func hmacSHA256Hex(key: Data, message: Data) -> String {
+        var blockKey = [UInt8](key)
+        if blockKey.count > 64 { blockKey = sha256(Data(blockKey)) }
+        blockKey += Array(repeating: 0, count: 64 - blockKey.count)
+        let inner = sha256(Data(blockKey.map { $0 ^ 0x36 }) + message)
+        let outer = sha256(Data(blockKey.map { $0 ^ 0x5c }) + Data(inner))
+        return outer.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func sha256(_ data: Data) -> [UInt8] {
+        let k: [UInt32] = [
+            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+            0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+            0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+            0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+            0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+        ]
+        var h: [UInt32] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                           0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
+        var bytes = [UInt8](data)
+        let bitLength = UInt64(bytes.count) * 8
+        bytes.append(0x80)
+        while bytes.count % 64 != 56 { bytes.append(0) }
+        for shift in stride(from: 56, through: 0, by: -8) {
+            bytes.append(UInt8((bitLength >> UInt64(shift)) & 0xff))
+        }
+        func rotr(_ x: UInt32, _ n: UInt32) -> UInt32 { (x >> n) | (x << (32 - n)) }
+        for chunkStart in stride(from: 0, to: bytes.count, by: 64) {
+            var w = [UInt32](repeating: 0, count: 64)
+            for i in 0..<16 {
+                let j = chunkStart + i * 4
+                w[i] = UInt32(bytes[j]) << 24 | UInt32(bytes[j + 1]) << 16
+                    | UInt32(bytes[j + 2]) << 8 | UInt32(bytes[j + 3])
+            }
+            for i in 16..<64 {
+                let s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3)
+                let s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10)
+                w[i] = w[i - 16] &+ s0 &+ w[i - 7] &+ s1
+            }
+            var (a, b, c, d, e, f, g, hh) = (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7])
+            for i in 0..<64 {
+                let s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)
+                let ch = (e & f) ^ (~e & g)
+                let t1 = hh &+ s1 &+ ch &+ k[i] &+ w[i]
+                let s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)
+                let maj = (a & b) ^ (a & c) ^ (b & c)
+                let t2 = s0 &+ maj
+                hh = g; g = f; f = e; e = d &+ t1; d = c; c = b; b = a; a = t1 &+ t2
+            }
+            h = [h[0] &+ a, h[1] &+ b, h[2] &+ c, h[3] &+ d,
+                 h[4] &+ e, h[5] &+ f, h[6] &+ g, h[7] &+ hh]
+        }
+        return h.flatMap { [UInt8($0 >> 24), UInt8(($0 >> 16) & 0xff), UInt8(($0 >> 8) & 0xff), UInt8($0 & 0xff)] }
     }
 
     // MARK: - API Key（Keychain）

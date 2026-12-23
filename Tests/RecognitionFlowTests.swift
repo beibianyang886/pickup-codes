@@ -139,6 +139,52 @@ enum RecognitionFlowTests {
             throw URLError(.timedOut)
         }
         check(timeout == nil, "超时安全返回")
+        // 免费体验档：签名向量与 worker.js 对齐（python hmac 独立算出）
+        check(AIParser.freeProxySignature(deviceID: "device-1234", ts: 1700000000000,
+                                          text: "包裹暗号739201", secret: "test-secret")
+              == "97b82a50365814adcd06c95f5d22e4556f55558c7b7fa4878435e89250b2d30e", "免费档签名向量")
+        check(!AIParser.freeProxyConfigured, "免费档端点未配置不假装可用")
+        var freeRequests: [URLRequest] = []
+        let freeOK = await AIParser.freeProxyParse(obscure, endpoint: "https://proxy.example.invalid",
+                                                   secret: "test-secret", deviceID: "device-1234") { request in
+            freeRequests.append(request)
+            return (Data(payload.utf8),
+                    HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        check(freeOK?.first?.code == "739201" && freeRequests.first?.url?.path == "/parse"
+              && freeRequests.first?.timeoutInterval == 8, "免费档成功解析与短超时")
+        for status in [400, 401, 429, 503] {
+            let degraded = await AIParser.freeProxyParse(obscure, endpoint: "https://proxy.example.invalid",
+                                                         secret: "test-secret", deviceID: "device-1234") { request in
+                (Data("{\"error\":\"x\",\"fallback\":true}".utf8),
+                 HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+            }
+            check(degraded == nil, "免费档降级 \(status)")
+        }
+        // 顺序：自带 Key 云端优先于免费档；云端失败才走免费档并记触发来源
+        AIParser.clearTriggerLogs()
+        var order: [String] = []
+        let freeProviders = AIParser.Providers(
+            device: { _ in order.append("device"); return nil },
+            cloud: { _ in order.append("cloud"); return nil },
+            freeProxy: { text in order.append("free"); return AIParser.decode(payload, rawText: text) })
+        let freeResult = await AIParser.parseWithFallback(obscure, providers: freeProviders)
+        check(order == ["device", "cloud", "free"] && freeResult.map(\.code) == ["739201"], "免费档排在自带Key之后")
+        check(AIParser.triggerLogs.first?.source == "免费体验", "免费档触发记录来源")
+        order = []
+        let cloudFirst = AIParser.Providers(
+            device: { _ in order.append("device"); return nil },
+            cloud: { text in order.append("cloud"); return AIParser.decode(payload, rawText: text) },
+            freeProxy: { _ in order.append("free"); return nil })
+        _ = await AIParser.parseWithFallback(obscure, providers: cloudFirst)
+        check(order == ["device", "cloud"], "自带Key成功不占免费额度")
+        order = []
+        let deviceEmpty = AIParser.Providers(
+            device: { _ in order.append("device"); return [] },
+            cloud: { _ in order.append("cloud"); return nil },
+            freeProxy: { _ in order.append("free"); return nil })
+        _ = await AIParser.parseWithFallback(obscure, providers: deviceEmpty)
+        check(order == ["device"], "本机明确空结果不往下走")
         for url in ["http://example.invalid","https://example.invalid?key=1","/missing"] {
             let rejected = await AIParser.cloudParse(obscure, baseURL: url, key: "mock", model: "test") { _ in
                 fatalError("不允许发送")

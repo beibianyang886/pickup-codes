@@ -209,6 +209,25 @@ enum PickupCodeParserTests {
         check("团购位置自提点", PickupCodeParser.parse("多多买菜商品已到幸福路自提点，取货码882310")?.station == "幸福路自提点")
         check("繁体菜鸟驿站", PickupCodeParser.parse("您的包裹已到南門菜鳥驛站，取件碼4-2-9910")?.station == "南门菜鸟驿站")
         check("极兔菜鸟驿站平台短信", PickupCodeParser.parse("【菜鸟驿站】极兔包裹已到达，取件码4-2-9910")?.platform == .sms)
+        // build-194 实机串行回归：行尾裸「取件」不是标签续行，7 行整块不得串站/串快递
+        let batch194 = PickupCodeParser.parseAll("""
+        您的包裹已到南门菜鸟驿站，取件码4-2-9910A，请及时取件
+        京东包裹派送中预计今天送达取件码JD663209
+        您的包裹已到西门驿站，取件码K-3-2741，请于明晚8点半前取件
+        您的包裹已放入小区门口丰巢柜，取件码882310，48小时后开始收费
+        包裹放物业办公室了，码是663210
+        多多买菜商品已到幸福路自提点，取货码882311
+        您的包裹已到南門菜鳥驛站，取件碼8-2-3310B
+        """)
+        check("整块7行进6件在途不进", batch194.map(\.code) == ["4-2-9910A", "K-3-2741", "882310", "663210", "882311", "8-2-3310B"])
+        check("整块首件无京东串扰", batch194.first?.station == "南门菜鸟驿站" && batch194.first?.carrier.isEmpty == true && batch194.first?.platform != .jd)
+        check("整块西门驿站不串丰巢", batch194.first { $0.code == "K-3-2741" }?.station == "西门驿站")
+        check("整块西门截止明晚", batch194.first { $0.code == "K-3-2741" }?.freeUntil != nil)
+        check("整块丰巢柜站名不丢", batch194.first { $0.code == "882310" }?.station == "丰巢快递柜")
+        check("整块丰巢48小时截止", batch194.first { $0.code == "882310" }?.freeUntil != nil)
+        check("整块物业办公室", batch194.first { $0.code == "663210" }?.station == "物业办公室")
+        check("整块幸福路自提点", batch194.first { $0.code == "882311" }?.station == "幸福路自提点")
+        check("整块繁体南门菜鸟", batch194.first { $0.code == "8-2-3310B" }?.station == "南门菜鸟驿站")
         print("\(checks - failures)/\(checks) 项检查通过")
         if failures > 0 { exit(1) }
     }

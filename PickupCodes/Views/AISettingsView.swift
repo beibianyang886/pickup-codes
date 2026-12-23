@@ -3,6 +3,7 @@ import SwiftUI
 /// AI 增强解析设置：本机 AI 自动启用；云端 AI 默认关闭，用户自愿填 Key。
 struct AISettingsView: View {
     @AppStorage(AIParser.cloudEnabledKey) private var cloudEnabled = false
+    @AppStorage(AIParser.freeProxyEnabledKey) private var freeProxyEnabled = false
     @AppStorage(AIParser.cloudBaseURLKey) private var baseURL = "https://api.deepseek.com/v1"
     @AppStorage(AIParser.cloudModelKey) private var model = "deepseek-chat"
     @State private var apiKey = ""
@@ -48,6 +49,19 @@ struct AISettingsView: View {
                 Text("云端 AI（可选）")
             } footer: {
                 Text("默认关闭。开启并填写自己的 API Key 后，本地规则未能识别且本机模型不可用或调用失败时，才会把相关短信片段发到所填接口（默认 DeepSeek）。截图只在本机处理。Key 保存在系统钥匙串，不随备份导出。")
+            }
+
+            Section {
+                Toggle("免费体验 AI 解析", isOn: $freeProxyEnabled)
+                    .disabled(!AIParser.freeProxyConfigured)
+                if !AIParser.freeProxyConfigured {
+                    Text("即将上线：免费服务部署中，暂不可开启。")
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("免费体验（可选）")
+            } footer: {
+                Text("默认关闭。开启后，本地规则和本机模型都认不出的取件短信，会把脱敏后的短信片段（已移除验证码、手机号、详细地址和姓名）经开发者服务器转发到第三方 AI 服务解析。服务器不保存短信内容，只统计调用次数用于限流。免费额度有限，繁忙时可能解析失败并自动回退本地结果。填了自己的 API Key 时优先用自己的，不占免费额度。可随时关闭。")
             }
 
             Section {

@@ -211,9 +211,16 @@ enum PickupCodeParser {
                 let hasHeader = line.hasPrefix("【") && !line.hasPrefix("【取件码】")
                 let isDetail = ["免费保管", "免费至", "收费开始", "请于", "请凭码", "请尽快", "超时收费", "逾期"]
                     .contains(where: line.hasPrefix)
+                // 续行只认带「码/密码」的完整标签：行尾裸「取件」（请及时取件、
+                // 明晚8点半前取件）是上一条的结尾，不是下一行码的标签，
+                // 误判会把相邻两条短信合并串站/串快递。
                 let followsLabel = previous.range(
-                    of: #"(?:取件|提货|开柜|自提|取货|出库|柜)(?:码|密码)?[为是:：\s]*$|[0-9０-９][-－−‐‑–—]$"#,
+                    of: #"(?:取件码|提货码|开柜码|自提码|取货码|出库码|柜码|取件密码|提货密码|开柜密码|取货密码)[为是:：\s]*$|[0-9０-９][-－−‐‑–—]$"#,
                     options: .regularExpression) != nil
+                    // OCR 把标签拆成「取件\n码：246810」：下一行以码/密码开头才算续行。
+                    || (previous.range(of: #"(?:取件|提货|开柜|自提|取货|出库|柜)$"#,
+                                       options: .regularExpression) != nil
+                        && (line.hasPrefix("码") || line.hasPrefix("密码")))
                 let codeRow = line.range(of: #"^(?:[0-9０-９]{3,8}|[A-Za-z0-9０-９][-－][0-9０-９-]+)(?:[，。,\s]|$)"#,
                                          options: .regularExpression) != nil
                 let continuesMessage = previous.hasSuffix("取") && line.hasPrefix("件") ||

@@ -143,7 +143,8 @@ enum RecognitionFlowTests {
         check(AIParser.freeProxySignature(deviceID: "device-1234", ts: 1700000000000,
                                           text: "包裹暗号739201", secret: "test-secret")
               == "97b82a50365814adcd06c95f5d22e4556f55558c7b7fa4878435e89250b2d30e", "免费档签名向量")
-        check(!AIParser.freeProxyConfigured, "免费档端点未配置不假装可用")
+        check(AIParser.freeProxyConfigured && AIParser.freeProxyEndpoint.hasPrefix("https://"),
+              "免费档端点已配置且为 https")
         var freeRequests: [URLRequest] = []
         let freeOK = await AIParser.freeProxyParse(obscure, endpoint: "https://proxy.example.invalid",
                                                    secret: "test-secret", deviceID: "device-1234") { request in

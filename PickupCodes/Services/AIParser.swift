@@ -20,9 +20,10 @@ enum AIParser {
     static let cloudBaseURLKey = "ai.cloudBaseURL"
     static let cloudModelKey = "ai.cloudModel"
     static let freeProxyEnabledKey = "ai.freeProxyEnabled"
-    /// 免费体验代理端点（Cloudflare Worker）。代理部署后填 workers.dev 地址再发一版启用；
-    /// 为空时开关不可用、界面提示即将上线，绝不假装能用。
-    static let freeProxyEndpoint = ""
+    /// 免费体验代理端点（Cloudflare Worker，上游 Workers AI）。
+    /// 默认关闭，用户手动开启并确认脱敏转发说明后才走这一档；
+    /// 服务端限流或失败时静默降级，不阻塞导入。
+    static let freeProxyEndpoint = "https://pickupcodes-ai.beibianyang886.workers.dev"
     /// 与 Worker 的 APP_SHARED_SECRET 一致。写在 App 里可被逆向，只是防滥用
     /// 摩擦层，不是安全边界；真防线是服务端限流+固定 prompt+形态校验。
     static let freeProxySharedSecret = "64016249d197deb8bba4ce5bea8b239c"

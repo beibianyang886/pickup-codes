@@ -263,8 +263,14 @@ struct PickupCodeListView: View {
             .fullScreenCover(item: $stationSession) { group in
                 StationPickupView(group: group)
             }
-            .navigationDestination(item: $detailItem) { item in
-                PickupCodeDetailView(initialItem: item)
+            // navigationDestination(item:) 是 iOS 17 API，最低 iOS 16 用 isPresented 版
+            .navigationDestination(isPresented: Binding(
+                get: { detailItem != nil },
+                set: { if !$0 { detailItem = nil } }
+            )) {
+                if let detailItem {
+                    PickupCodeDetailView(initialItem: detailItem)
+                }
             }
             .sheet(isPresented: $showingTrash) {
                 NavigationStack {

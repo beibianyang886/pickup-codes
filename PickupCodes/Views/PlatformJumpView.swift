@@ -71,7 +71,7 @@ struct PlatformJumpView: View {
             }
             .navigationTitle("平台取件")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .primaryAction) {
                     Button("编辑入口") { showingEdit = true }
                 }
             }

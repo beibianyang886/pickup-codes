@@ -5,7 +5,7 @@
 
 [![Featured on 新趣集](https://xinquji.com/badge/863326.svg?theme=dark)](https://xinquji.com/posts/863326?utm_source=badge&utm_medium=referral)
 
-当前正式版见 [Releases](https://github.com/beibianyang886/pickup-codes/releases/latest)（版本号 v1.0.N，N 与 build 号一致）。
+当前正式版见 [Releases](https://github.com/beibianyang886/pickup-codes/releases/latest)（自 v1.1.0 起版本号为 v1.1.0，build 号继续递增）。
 
 集合各平台快递取件码的 iOS App，并可一键跳转各平台取件码页。个人自用。
 
@@ -104,3 +104,4 @@ https://raw.githubusercontent.com/beibianyang886/pickup-codes/main/altstore-sour
 - LiveContainer（LC 容器）里运行的 App 不是系统注册的独立 App，快捷指令动作、小组件与分享扩展不会出现在系统里，这是容器原理限制、改代码无法绕过；容器内可用复制短信打开软件自动识别或截图导入。想要锁屏自动导入与小组件，请用证书/AltStore 正常签名安装。
 
 <!-- build-197 runner 未分配被取消，重新触发打包 -->
+

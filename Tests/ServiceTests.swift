@@ -95,6 +95,23 @@ struct ServiceTests {
         check(UpdateChecker.shouldPrompt(build: 181, snoozedBuild: 180,
                                          snoozedAt: now.timeIntervalSince1970, now: now),
               "更新版本立即弹")
+        // 身份码刷新跳转与过期提醒
+        let taobaoRefresh = PlatformJump.identityRefreshTarget("taobao")
+        check(taobaoRefresh?.appURL.contains("authCode.html") == true
+              && taobaoRefresh?.fallbackAppURL == "taobao://", "淘宝刷新走身份码页、兜底开淘宝")
+        let pddRefresh = PlatformJump.identityRefreshTarget("pinduoduo")
+        check(pddRefresh?.appURL == "pinduoduo://com.xunmeng.pinduoduo/mdkd/package?tab=ID_CODE&entry_source=11",
+              "拼多多刷新 scheme 原样")
+        check(PlatformJump.identityRefreshTarget("jd") == nil, "无身份码平台不给刷新入口")
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
+        let imported = cal.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 23))!
+        let day7 = cal.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: 1))!
+        let day8 = cal.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 1))!
+        check(PlatformJump.identityAgeDays(importedAt: imported, now: imported, calendar: cal) == 0, "导入当天 0 天")
+        check(PlatformJump.identityStaleWarning(importedAt: imported, now: day7, calendar: cal) == nil, "7 天不提醒")
+        check(PlatformJump.identityStaleWarning(importedAt: imported, now: day8, calendar: cal)
+              == "已导入 8 天，身份码可能过期，建议刷新", "超过 7 天提醒刷新")
         print("通过 \(checks) 项平台入口、资源与更新检查")
     }
 }

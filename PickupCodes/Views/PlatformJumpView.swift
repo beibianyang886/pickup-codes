@@ -194,7 +194,7 @@ struct PlatformJumpView: View {
                     }
                 }
             }
-            Text("身份码截图只存本机。已导入点按全屏出示、长按可更换或删除；身份码会过期，请定期更换。")
+            Text("身份码截图只存本机、不会自动刷新。已导入点按全屏出示（大图页可一键去平台刷新），长按可更换或删除；导入超过 7 天出示时会提醒可能过期。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

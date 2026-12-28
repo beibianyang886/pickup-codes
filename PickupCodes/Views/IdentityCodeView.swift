@@ -5,7 +5,9 @@ import UIKit
 /// 身份码常驻大图：淘宝、拼多多各一张身份码截图，
 /// 相册选图导入后只存本机（Application Support），不上传；
 /// 平台取件页点按即全屏提亮出示，省去每次打开对应 App。
-/// 身份码会过期，需要用户定期更换（界面小字已提示）。
+/// 身份码是截图、不会自动刷新，会过期；大图页与管理页提供
+/// 「去平台刷新」一键跳回平台身份码页重新截图更换，
+/// 导入超过 7 天出示时提醒可能过期。
 
 enum IdentityPlatform: String, CaseIterable, Identifiable {
     case taobao
@@ -13,6 +15,8 @@ enum IdentityPlatform: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
     var displayName: String { self == .taobao ? "淘宝身份码" : "拼多多身份码" }
+    var appName: String { self == .taobao ? "淘宝" : "拼多多" }
+    var refreshTitle: String { "去\(appName)刷新" }
     /// 与平台页平铺图标共用的 asset 名。
     var iconAssetName: String { "platform-\(rawValue)" }
     /// 本机固定文件名：identity-taobao.jpg / identity-pinduoduo.jpg
@@ -121,15 +125,24 @@ struct IdentityCodeImportView: View {
                             .frame(maxWidth: .infinity)
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         if let modified = IdentityCodeStore.modifiedAt(platform) {
-                            Text("导入于 \(modified.formatted(date: .abbreviated, time: .shortened))。身份码会过期，请定期更换。")
+                            Text("导入于 \(modified.formatted(date: .abbreviated, time: .shortened))。身份码是截图、不会自动刷新，过期后点下面按钮去\(platform.appName)重新截图更换。")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     } else {
-                        Text("先在\(platform == .taobao ? "淘宝" : "拼多多")打开身份码页截图，再回到这里从相册导入。之后在平台取件页点按即可全屏出示，不用再打开对应 App。")
+                        Text("点下面「\(platform.refreshTitle)」跳到\(platform.appName)身份码页截图，再回到这里从相册导入。之后在平台取件页点按即可全屏出示。身份码是截图、不会自动刷新，过期后重复这一步更换即可。")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
+
+                    Button {
+                        Task { await IdentityRefresh.open(platform) }
+                    } label: {
+                        Label(platform.refreshTitle, systemImage: "arrow.up.forward.app")
+                            .font(.body.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                    }
+                    .glassButton()
 
                     PhotosPicker(selection: $picked, matching: .images) {
                         Label(image == nil ? "从相册选择截图" : "更换截图",
@@ -164,7 +177,7 @@ struct IdentityCodeImportView: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    Text("截图只保存在本机，不会上传。身份码会过期，扫码失败时请重新截图更换。")
+                    Text("截图只保存在本机，不会上传。身份码不会自动刷新，扫码失败时点「\(platform.refreshTitle)」去平台重新截图，再回来点「更换截图」两步换好。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -219,6 +232,7 @@ struct IdentityCodeViewer: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
+                .onTapGesture { dismiss() }
             if let image {
                 Image(uiImage: image)
                     .resizable()
@@ -226,6 +240,7 @@ struct IdentityCodeViewer: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(12)
                     .accessibilityLabel("\(platform.displayName)大图，点按关闭")
+                    .onTapGesture { dismiss() }
             } else {
                 VStack(spacing: 12) {
                     Image(systemName: "photo.badge.exclamationmark")
@@ -248,15 +263,34 @@ struct IdentityCodeViewer: View {
                     .accessibilityLabel("关闭")
                 }
                 Spacer()
-                Text("点按关闭 · 身份码会过期，扫码失败请定期更换")
+                if let modified = IdentityCodeStore.modifiedAt(platform) {
+                    if let warning = PlatformJump.identityStaleWarning(importedAt: modified) {
+                        Text(warning)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.orange)
+                    }
+                    Text("导入于 \(modified.formatted(date: .abbreviated, time: .shortened)) · 身份码是截图、不会自动刷新")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+                Button {
+                    Task { await IdentityRefresh.open(platform) }
+                } label: {
+                    Label(platform.refreshTitle, systemImage: "arrow.up.forward.app")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 18)
+                        .frame(minHeight: 44)
+                        .background(.white, in: Capsule())
+                }
+                .padding(.top, 4)
+                Text("点按图片关闭 · 扫码失败请去平台重新截图更换")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.7))
                     .padding(.bottom, 8)
             }
             .padding(.horizontal, 12)
         }
-        .contentShape(Rectangle())
-        .onTapGesture { dismiss() }
         .onAppear {
             image = IdentityCodeStore.loadImage(platform)
             setScreen(phase == .active)
@@ -277,5 +311,15 @@ struct IdentityCodeViewer: View {
             originalBrightness = nil
             originalIdle = nil
         }
+    }
+}
+
+/// 身份码一键跳转平台刷新：跳对应平台身份码页，
+/// 跳不过去由 PlatformJump 兜底打开平台 App / 网页。
+enum IdentityRefresh {
+    @MainActor
+    static func open(_ platform: IdentityPlatform) async {
+        guard let target = PlatformJump.identityRefreshTarget(platform.rawValue) else { return }
+        _ = await PlatformJump.open(target)
     }
 }

@@ -102,3 +102,5 @@ https://raw.githubusercontent.com/beibianyang886/pickup-codes/main/altstore-sour
 - 短信解析为正则最佳努力，格式太特殊的短信可能识别不到，可手动填写。
 - 京东、抖音暂无公开的取件码直达 scheme，只能跳到订单/「我的」页手动找。
 - LiveContainer（LC 容器）里运行的 App 不是系统注册的独立 App，快捷指令动作、小组件与分享扩展不会出现在系统里，这是容器原理限制、改代码无法绕过；容器内可用复制短信打开软件自动识别或截图导入。想要锁屏自动导入与小组件，请用证书/AltStore 正常签名安装。
+
+<!-- build-197 runner 未分配被取消，重新触发打包 -->

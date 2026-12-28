@@ -125,11 +125,11 @@ enum AutoImport {
             let key = duplicateKey(code: item.code, station: item.station)
             if includeUpdates, reminderUpdate(item, matches: pending[key] ?? []) != nil { return true }
             guard (pending[key] ?? []).allSatisfy({
-                      item.differentParcel(carrier: $0.carrier, note: $0.note)
+                      item.differentParcel(carrier: $0.carrier, note: $0.note, locker: $0.locker)
                           || item.platformConflicts(with: $0.platform)
                   }),
                   (seen[key] ?? []).allSatisfy({
-                      item.differentParcel(carrier: $0.carrier, note: $0.note)
+                      item.differentParcel(carrier: $0.carrier, note: $0.note, locker: $0.locker)
                           || item.platformConflicts(with: $0.platform)
                   })
             else { return false }
@@ -155,11 +155,11 @@ enum AutoImport {
             let key = duplicateKey(code: item.code, station: item.station)
             let duplicate = pending.contains {
                 duplicateKey(code: $0.code, station: $0.station) == key
-                    && !item.differentParcel(carrier: $0.carrier, note: $0.note)
+                    && !item.differentParcel(carrier: $0.carrier, note: $0.note, locker: $0.locker)
                     && !item.platformConflicts(with: $0.platform)
             } || seen.contains {
                 duplicateKey(code: $0.code, station: $0.station) == key
-                    && !item.differentParcel(carrier: $0.carrier, note: $0.note)
+                    && !item.differentParcel(carrier: $0.carrier, note: $0.note, locker: $0.locker)
                     && !item.platformConflicts(with: $0.platform)
             }
             if !duplicate { seen.append(item) }
@@ -178,10 +178,11 @@ enum AutoImport {
         let urgent = ["滞留", "即将超时", "免费保管即将", "已超时", "已逾期"].contains(where: parsed.rawText.contains)
         guard urgent || parsed.freeUntil != nil else { return nil }
         let compatible = matches.filter {
-            !parsed.differentParcel(carrier: $0.carrier, note: $0.note)
+            !parsed.differentParcel(carrier: $0.carrier, note: $0.note, locker: $0.locker)
         }
         guard compatible.count == 1, let original = compatible.first else { return nil }
         var updated = original
+        if updated.locker.isEmpty { updated.locker = parsed.locker }
         if urgent && !updated.note.contains("即将超时") {
             updated.note = updated.note.isEmpty ? "即将超时" : updated.note + " · 即将超时"
         }
@@ -210,7 +211,7 @@ enum AutoImport {
                           Date().timeIntervalSince(pickedAt) < 86400,
                           duplicateKey(code: record.code, station: record.station)
                               == duplicateKey(code: item.code, station: item.station),
-                          !item.differentParcel(carrier: record.carrier, note: record.note),
+                          !item.differentParcel(carrier: record.carrier, note: record.note, locker: record.locker),
                           !item.platformConflicts(with: record.platform) else { return false }
                     let urgent = ["滞留", "即将超时", "免费保管即将", "已超时", "已逾期"]
                         .contains(where: item.rawText.contains)
@@ -253,6 +254,7 @@ enum AutoImport {
                 ? "" : parsed.rawText
             newItems.append(PickupCode(code: parsed.code,
                                        station: parsed.station,
+                                       locker: parsed.locker,
                                        carrier: parsed.carrier,
                                        platform: parsed.platform,
                                        note: parsed.note,

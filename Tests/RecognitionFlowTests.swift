@@ -378,6 +378,36 @@ enum RecognitionFlowTests {
                                                    hour: hour, minute: minute)),
                   "口语时间 \(phrase)")
         }
+        // 柜号：AI JSON 带/不带 locker、原文补提取、入库去重按柜号区分
+        let aiLocker = AIParser.decode(
+            #"{"items":[{"code":"123456","station":"东门丰巢快递柜","locker":"二号自助柜"}]}"#,
+            rawText: "原文") ?? []
+        check(aiLocker.first?.locker == "2号柜", "AI JSON locker 归一")
+        let aiNoLocker = AIParser.decode(
+            #"{"items":[{"code":"123456","station":"东门丰巢快递柜"}]}"#,
+            rawText: "原文") ?? []
+        check(aiNoLocker.count == 1 && aiNoLocker.first?.locker == "", "AI JSON 无 locker 不失败")
+        let aiBareLocker = AIParser.decode(
+            #"{"items":[{"code":"123456","locker":"1"}]}"#, rawText: "原文") ?? []
+        check(aiBareLocker.first?.locker == "1号柜", "AI JSON 裸数字柜号归一")
+        let lockerText = "【社区】快递放南门自助柜2号柜，报暗号739201领包裹"
+        check(AIParser.verifiedItems([.init(code: "739201", station: "南门")],
+                                     in: lockerText, rules: CustomRules()).first?.locker == "2号柜",
+              "AI 漏填柜号从原文补提取")
+        let lockerExisting = [PickupCode(code: "123456", station: "东门丰巢快递柜", locker: "1号柜")]
+        let otherLocker = ParsedPickup(code: "123456", station: "东门丰巢快递柜", locker: "2号柜")
+        let sameLockerItem = ParsedPickup(code: "123456", station: "东门丰巢快递柜", locker: "1号柜")
+        let noLockerItem = ParsedPickup(code: "123456", station: "东门丰巢快递柜")
+        check(AutoImport.newCandidates([otherLocker], existing: lockerExisting).count == 1,
+              "同码同站不同柜分批保留")
+        check(AutoImport.newCandidates([sameLockerItem], existing: lockerExisting).isEmpty,
+              "同码同站同柜分批去重")
+        check(AutoImport.newCandidates([noLockerItem], existing: lockerExisting).isEmpty,
+              "无柜号重导入不重复入库")
+        check(AutoImport.reviewCandidates([otherLocker], existing: lockerExisting).count == 1,
+              "核对页同码不同柜保留")
+        check(AutoImport.plan([otherLocker, sameLockerItem], existing: lockerExisting).additions == [otherLocker],
+              "入库计划只新增不同柜一件")
         for failure in failures { print("失败 \(failure)") }
         print("新增检查合计 \(count - failures.count)/\(count)")
         if !failures.isEmpty { exit(1) }

@@ -104,6 +104,15 @@ struct PickupCodeDetailView: View {
                 Text(item.carrier)
                     .foregroundStyle(.secondary)
             }
+            if !item.locker.isEmpty {
+                Text(item.locker)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(AppPalette.accent)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(AppPalette.accent.opacity(0.12), in: Capsule())
+                    .accessibilityLabel("柜号 \(item.locker)")
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 36)

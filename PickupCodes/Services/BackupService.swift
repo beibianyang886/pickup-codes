@@ -27,12 +27,13 @@ enum BackupService {
         var pinned: Bool?
         var freeUntil: Date?
         var aiParsed: Bool?
+        var locker: String?
 
         // 容错解码：旧备份缺字段给默认值，不整份拒绝。
         init(uuid: String, code: String, station: String, carrier: String,
              platform: String, createdAt: Date, isPickedUp: Bool,
              pickedUpAt: Date?, note: String, rawText: String,
-             snoozedUntil: Date?, pinned: Bool = false, freeUntil: Date? = nil, aiParsed: Bool = false) {
+             snoozedUntil: Date?, pinned: Bool = false, freeUntil: Date? = nil, aiParsed: Bool = false, locker: String = "") {
             self.uuid = uuid; self.code = code; self.station = station
             self.carrier = carrier; self.platform = platform
             self.createdAt = createdAt; self.isPickedUp = isPickedUp
@@ -40,6 +41,7 @@ enum BackupService {
             self.pinned = pinned
             self.freeUntil = freeUntil
             self.aiParsed = aiParsed
+            self.locker = locker
             self.rawText = rawText; self.snoozedUntil = snoozedUntil
         }
 
@@ -59,6 +61,7 @@ enum BackupService {
             aiParsed = try c.decodeIfPresent(Bool.self, forKey: .aiParsed)
             pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned)
             snoozedUntil = try c.decodeIfPresent(Date.self, forKey: .snoozedUntil)
+            locker = try c.decodeIfPresent(String.self, forKey: .locker)
         }
     }
 
@@ -78,7 +81,7 @@ enum BackupService {
                            pickedUpAt: $0.pickedUpAt,
                            note: $0.note,
                            rawText: includeRawText ? $0.rawText : "",
-                           snoozedUntil: $0.snoozedUntil, pinned: $0.pinned, freeUntil: $0.freeUntil, aiParsed: $0.aiParsed)
+                           snoozedUntil: $0.snoozedUntil, pinned: $0.pinned, freeUntil: $0.freeUntil, aiParsed: $0.aiParsed, locker: $0.locker)
             })
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -128,6 +131,7 @@ enum BackupService {
                 uuid: uuid,
                 code: item.code.trimmingCharacters(in: .whitespacesAndNewlines),
                 station: item.station.trimmingCharacters(in: .whitespacesAndNewlines),
+                locker: item.locker ?? "",
                 carrier: item.carrier.trimmingCharacters(in: .whitespacesAndNewlines),
                 platform: PickupPlatform(rawValue: item.platform) ?? .other,
                 createdAt: item.createdAt,

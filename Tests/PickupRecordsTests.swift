@@ -151,6 +151,104 @@ enum PickupRecordsTests {
         StarPrompt.markShown(defaults: starDefaults)
         check("星标提醒只弹一次", !StarPrompt.shouldShow(defaults: starDefaults))
         starDefaults.removePersistentDomain(forName: "starPromptTests")
+        // 驿站关门提醒：下一次提醒时刻（关门 - 提前量，已过顺延明天）
+        func fire(_ close: Int, _ lead: Int, _ now: Date) -> Date? {
+            StationClosingReminder.nextFireDate(closeMinute: close, leadMinutes: lead,
+                                                now: now, calendar: clock)
+        }
+        check("关门前30分钟提醒", fire(21 * 60 + 30, 30, at(20, 0)) == at(21, 0))
+        check("提前15分钟", fire(21 * 60 + 30, 15, at(20, 0)) == at(21, 15))
+        check("提前60分钟", fire(21 * 60 + 30, 60, at(20, 0)) == at(20, 30))
+        check("今天提醒时刻已过顺延明天", fire(21 * 60 + 30, 30, at(21, 5)) == at(21, 0, day: 2))
+        check("恰在提醒时刻顺延明天", fire(21 * 60 + 30, 30, at(21, 0)) == at(21, 0, day: 2))
+        check("凌晨关门提前30分钟为零点", fire(30, 30, at(23, 0)) == at(0, 0, day: 2))
+        check("凌晨关门提前60分钟为前一晚", fire(30, 60, at(23, 0)) == at(23, 30))
+        check("凌晨关门提醒已过顺延明天", fire(30, 60, at(23, 45)) == at(23, 30, day: 2))
+        check("非法关门时刻不排", fire(1440, 30, at(20, 0)) == nil && fire(-1, 30, at(20, 0)) == nil)
+        check("非法提前量不排", fire(21 * 60, -5, at(20, 0)) == nil && fire(21 * 60, 721, at(20, 0)) == nil)
+        // 关门提醒计划：无待取 / 未设置不排，别名归一后对键
+        var aliases = StationAliases()
+        aliases.assign(["南门菜鸟"], to: "南门驿站")
+        let southKey = StationHoursSettings.key(for: "南门菜鸟", aliases: aliases)
+        check("别名归一键", southKey == PickupCode.normalizedStation("南门驿站"))
+        let southHours = [southKey: StationHours(name: "南门驿站", closeMinute: 21 * 60 + 30, leadMinutes: 30)]
+        let southCodes = [
+            PickupCode(code: "1", station: "南门菜鸟", createdAt: now),
+            PickupCode(code: "2", station: "南门驿站", createdAt: now),
+            PickupCode(code: "3", station: "南门菜鸟", createdAt: now, isPickedUp: true),
+            PickupCode(code: "4", station: "北门驿站", createdAt: now),
+            PickupCode(code: "5", station: "", createdAt: now),
+        ]
+        let closing = StationClosingReminder.plan(
+            southCodes, hours: southHours, aliases: aliases, now: at(20, 0), calendar: clock, limit: 64)
+        check("关门计划只含已设且有待取的站", closing.count == 1 && closing[0].station == "南门驿站"
+              && closing[0].count == 2 && closing[0].fireDate == at(21, 0)
+              && closing[0].fireMinuteOfDay == 21 * 60)
+        check("全部取完不排关门提醒", StationClosingReminder.plan(
+            southCodes.map { var item = $0; item.isPickedUp = true; return item },
+            hours: southHours, aliases: aliases, now: at(20, 0), calendar: clock, limit: 64).isEmpty)
+        check("未设置营业时间不排", StationClosingReminder.plan(
+            southCodes, hours: [:], aliases: aliases, now: at(20, 0), calendar: clock, limit: 64).isEmpty)
+        check("名额为零不排", StationClosingReminder.plan(
+            southCodes, hours: southHours, aliases: aliases, now: at(20, 0), calendar: clock, limit: 0).isEmpty)
+        // 键规范化：全角/大小写/多余空白与待取件站名对得上
+        let widthKey = StationHoursSettings.key(for: " Ａ站 ", aliases: StationAliases())
+        let widthPlan = StationClosingReminder.plan(
+            [PickupCode(code: "6", station: "a站", createdAt: now)],
+            hours: [widthKey: StationHours(name: "A站", closeMinute: 22 * 60, leadMinutes: 30)],
+            aliases: StationAliases(), now: at(20, 0), calendar: clock, limit: 64)
+        check("站名键规范化匹配", widthPlan.count == 1 && widthPlan[0].fireDate == at(21, 30))
+        // 多站计划按提醒时刻排序并受名额限制
+        let twoStations = [
+            PickupCode(code: "7", station: "早关门站", createdAt: now),
+            PickupCode(code: "8", station: "晚关门站", createdAt: now),
+        ]
+        let twoHours = [
+            StationHoursSettings.key(for: "早关门站", aliases: StationAliases()):
+                StationHours(name: "早关门站", closeMinute: 20 * 60 + 30, leadMinutes: 30),
+            StationHoursSettings.key(for: "晚关门站", aliases: StationAliases()):
+                StationHours(name: "晚关门站", closeMinute: 22 * 60, leadMinutes: 30),
+        ]
+        let ordered = StationClosingReminder.plan(
+            twoStations, hours: twoHours, aliases: StationAliases(),
+            now: at(19, 0), calendar: clock, limit: 64)
+        check("多站按提醒时刻排序", ordered.map(\.station) == ["早关门站", "晚关门站"])
+        check("名额不足保留最近提醒", StationClosingReminder.plan(
+            twoStations, hours: twoHours, aliases: StationAliases(),
+            now: at(19, 0), calendar: clock, limit: 1).map(\.station) == ["早关门站"])
+        // 设置列表数据源：待取驿站分组计数，排除已取与空站名
+        let pendingList = StationClosingReminder.pendingStations(southCodes, aliases: aliases)
+        check("待取驿站列表归一计数", pendingList.count == 2
+              && pendingList[0].name == "南门驿站" && pendingList[0].count == 2
+              && pendingList[1].name == "北门驿站" && pendingList[1].count == 1)
+        // 营业时间表存取往返与清空
+        let hoursDefaults = UserDefaults(suiteName: "stationHoursTests")!
+        hoursDefaults.removePersistentDomain(forName: "stationHoursTests")
+        StationHoursSettings.save(southHours, defaults: hoursDefaults)
+        check("营业时间存取往返", StationHoursSettings.load(defaults: hoursDefaults) == southHours)
+        StationHoursSettings.save([:], defaults: hoursDefaults)
+        check("营业时间清空", StationHoursSettings.load(defaults: hoursDefaults).isEmpty)
+        hoursDefaults.removePersistentDomain(forName: "stationHoursTests")
+        // 柜号：旧 JSON 无 locker 容错解码、新字段往返、rawText 回填
+        let legacyJSON = #"[{"uuid":"00000000-0000-0000-0000-000000000001","code":"123456","station":"东门丰巢快递柜","carrier":"","platformRaw":"短信","createdAt":"2026-01-01T00:00:00Z","isPickedUp":false,"note":"","rawText":"包裹已存入东门丰巢快递柜2号柜，取件码123456"}]"#
+        let legacyDecoder = JSONDecoder()
+        legacyDecoder.dateDecodingStrategy = .iso8601
+        let legacy = try legacyDecoder.decode([PickupCode].self, from: Data(legacyJSON.utf8))
+        check("旧JSON无locker解码为空", legacy.first?.locker == "")
+        check("旧记录rawText回填柜号", legacy.first?.backfilledLocker().locker == "2号柜")
+        let withLocker = PickupCode(code: "123456", station: "东门丰巢快递柜", locker: "1号柜",
+                                    createdAt: now, rawText: "包裹在2号柜，取件码123456")
+        check("已有柜号不被原文覆盖", withLocker.backfilledLocker().locker == "1号柜")
+        check("原文无柜号不回填",
+              PickupCode(code: "123456", rawText: "包裹已到东门菜鸟驿站，取件码123456").backfilledLocker().locker == "")
+        let lockerData = try JSONEncoder().encode([withLocker])
+        check("locker编码往返", try JSONDecoder().decode([PickupCode].self, from: lockerData).first?.locker == "1号柜")
+        check("柜号可搜索", PickupResults([withLocker], query: "1号柜", status: .all, platform: nil).count == 1)
+        check("柜号归一裸数字", LockerLabel.normalized("1") == "1号柜")
+        check("柜号归一中文", LockerLabel.normalized("二号自助柜") == "2号柜")
+        check("柜号归一缺失", LockerLabel.normalized(nil) == "" && LockerLabel.normalized("") == "")
+        check("柜号归一垃圾丢弃", LockerLabel.normalized("东门柜") == "")
+        check("柜台不提取柜号", LockerLabel.extract(from: "请到1号柜台取件") == "")
         print("\(checks) 项列表、提醒、实时活动与备份检查通过")
     }
 }

@@ -228,6 +228,45 @@ enum PickupCodeParserTests {
         check("整块物业办公室", batch194.first { $0.code == "663210" }?.station == "物业办公室")
         check("整块幸福路自提点", batch194.first { $0.code == "882311" }?.station == "幸福路自提点")
         check("整块繁体南门菜鸟", batch194.first { $0.code == "8-2-3310B" }?.station == "南门菜鸟驿站")
+        // 柜号显示：各种写法提取并归一为「N号柜」（格/机保留原字）
+        for (text, locker) in [
+            ("您的包裹已存入东门丰巢快递柜1号柜，取件码123456", "1号柜"),
+            ("您的包裹已到自助取件柜，2号自助柜，取件码123456", "2号柜"),
+            ("您的包裹已到自助取件柜，柜号3，取件码123456", "3号柜"),
+            ("您的包裹已到自助取件柜，柜号：3，取件码123456", "3号柜"),
+            ("您的包裹已到自助取件柜，四号柜，取件码123456", "4号柜"),
+            ("您的包裹已到自助取件柜，6号格，取件码123456", "6号格"),
+            ("您的包裹已到自助取件柜，3号机，取件码123456", "3号机"),
+            ("您的包裹已到自助取件柜，十二号柜，取件码123456", "12号柜"),
+            ("您的包裹已到自助取件柜，两号柜，取件码123456", "2号柜"),
+            ("【丰巢】取件码6号柜123456", "6号柜"),
+            ("【丰巢】取件码四号柜 123456", "4号柜"),
+            ("【丰巢】取件码2号自助柜123456", "2号柜"),
+            ("【丰巢】取件码柜号3：123456", "3号柜"),
+            ("您的包裹已到东门菜鸟驿站，取件码123456", "")
+        ] {
+            let parsed = PickupCodeParser.parse(text)
+            check("柜号提取 \(text)", parsed?.code == "123456" && parsed?.locker == locker)
+        }
+        check("柜台不是柜号", PickupCodeParser.parse("您的包裹已到东门菜鸟驿站1号柜台，取件码123456")?.locker == "")
+        check("号楼不是柜号", PickupCodeParser.parse("您的包裹已到幸福路3号楼菜鸟驿站，取件码123456")?.locker == "")
+        // 同码同站不同柜保留两件，同柜仍去重，一边无柜号合并并补柜号
+        let twoLockers = PickupCodeParser.parseAll(
+            "您的包裹已存入东门丰巢快递柜1号柜，取件码123456。您的包裹已存入东门丰巢快递柜2号柜，取件码123456。")
+        check("同码同站不同柜保留两件", twoLockers.count == 2 && twoLockers.map(\.locker) == ["1号柜", "2号柜"])
+        let sameLocker = PickupCodeParser.parseAll(
+            "您的包裹已存入东门丰巢快递柜1号柜，取件码123456。您的包裹已存入东门丰巢快递柜1号柜，取件码123456。")
+        check("同码同站同柜去重", sameLocker.count == 1 && sameLocker.first?.locker == "1号柜")
+        let urgedLocker = PickupCodeParser.parseAll(
+            "您的包裹已存入东门丰巢快递柜，取件码123456\n滞留提醒：取件码123456在2号柜，免费保管至明天18:00")
+        check("催取补柜号合并", urgedLocker.count == 1 && urgedLocker.first?.locker == "2号柜"
+              && urgedLocker.first?.freeUntil != nil)
+        check("柜号不同判不同包裹",
+              ParsedPickup(code: "123456", station: "东门", locker: "1号柜")
+                  .differentParcel(carrier: "", note: "", locker: "2号柜"))
+        check("一边无柜号不判不同包裹",
+              !ParsedPickup(code: "123456", station: "东门", locker: "1号柜")
+                  .differentParcel(carrier: "", note: "", locker: ""))
         print("\(checks - failures)/\(checks) 项检查通过")
         if failures > 0 { exit(1) }
     }

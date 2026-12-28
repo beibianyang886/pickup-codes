@@ -12,6 +12,9 @@ import WidgetKit
 ///
 /// 提醒规则：待取件码添加满 24 小时推一次、满 48 小时再推一次；
 /// 已取 / 删除后对应通知在下一次 sync 时被清掉。
+/// 另有驿站关门提醒：逐站设置关门时间与提前量后，每天在
+/// 关门前提前量时刻重复提醒（只要该站还有待取件，取完自动取消），
+/// 纯逻辑见 BetaFeatures 的 StationClosingReminder。
 /// 按通知标识增量同步，已排好的通知不因回到前台而重建。
 @MainActor
 enum ReminderService {
@@ -189,10 +192,17 @@ enum ReminderService {
 
     private static func syncNotifications(codes: [PickupCode]) async {
         let center = UNUserNotificationCenter.current()
+        // 驿站关门提醒计划（纯逻辑见 StationClosingReminder）：
+        // 已设置营业时间且仍有待取件的驿站才进计划，取完即自动取消。
+        // 不受「超时提醒与灵动岛」开关影响——逐站设置本身就是明确开启。
+        let aliases = StationAliases.load()
+        let closingAll = StationClosingReminder.plan(
+            codes, hours: StationHoursSettings.load(), aliases: aliases,
+            now: Date(), limit: Int.max)
         // 只在前台请求通知授权：锁屏后台导入时不弹、也不等授权结果，
         // 授权留到下次打开 App 时再请求。
         // 有待取件时才请求授权：首启零数据不无上下文弹窗。
-        if isEnabled && codes.contains(where: { !$0.isPickedUp })
+        if ((isEnabled && codes.contains(where: { !$0.isPickedUp })) || !closingAll.isEmpty)
             && UIApplication.shared.applicationState == .active {
             let settings = await center.notificationSettings()
             if !Task.isCancelled && settings.authorizationStatus == .notDetermined {
@@ -205,7 +215,14 @@ enum ReminderService {
         let existing = Dictionary(uniqueKeysWithValues: requests
             .filter { $0.identifier.hasPrefix(PickupReminder.prefix) }
             .map { ($0.identifier, $0) })
-        let available = 64 - (requests.count - existing.count)
+        let existingClosing = Dictionary(uniqueKeysWithValues: requests
+            .filter { $0.identifier.hasPrefix(StationClosingReminder.prefix) }
+            .map { ($0.identifier, $0) })
+        // 64 个待处理通知名额：关门提醒每天重复、件数随取件变化，
+        // 先占名额，超时提醒用剩下的（其计划本身会按到期先后截断）。
+        let otherCount = requests.count - existing.count - existingClosing.count
+        let closingPlan = Array(closingAll.prefix(max(0, 64 - otherCount)))
+        let available = 64 - otherCount - closingPlan.count
         let defaults = UserDefaults.standard
         let minute = defaults.object(forKey: clockKey) as? Int
         let merge = defaults.object(forKey: mergeKey) as? Bool ?? true
@@ -218,12 +235,12 @@ enum ReminderService {
             pendingGroups[request.identifier] = scheduled
             for id in ids { pendingGroups[id] = scheduled }
         }
-        let aliases = StationAliases.load()
         let noticeItems = aliases.names.isEmpty ? codes : codes.map(aliases.projected)
         let lead = defaults.object(forKey: deadlineKey) as? Int ?? 60
         let plan = isEnabled ? PickupReminder.plan(noticeItems, now: Date(), limit: available,
                                                     minuteOfDay: minute, merge: merge, deadlineMinutes: lead, pendingGroups: pendingGroups) : []
         let obsolete = Set(existing.keys).subtracting(plan.map(\.id))
+            .union(Set(existingClosing.keys).subtracting(closingPlan.map(\.id)))
         if !obsolete.isEmpty {
             center.removePendingNotificationRequests(withIdentifiers: Array(obsolete))
         }
@@ -235,6 +252,13 @@ enum ReminderService {
         let staleDelivered = delivered.compactMap { notification -> String? in
             let request = notification.request
             let id = request.identifier
+            // 关门提醒已送达的：该站取完 / 删设置 / 开隐私后清掉，
+            // 仍在计划内的保留（明天同一时刻还会重复触发）。
+            if id.hasPrefix(StationClosingReminder.prefix) {
+                let privateNotice = request.content.userInfo["private"] as? Bool ?? false
+                let alive = closingPlan.contains { $0.id == id }
+                return !alive || (privateMode && !privateNotice) ? id : nil
+            }
             guard id.hasPrefix(PickupReminder.prefix) else { return nil }
             let privateNotice = request.content.userInfo["private"] as? Bool ?? false
             let ids = [id] + (request.content.userInfo["members"] as? [String] ?? [])
@@ -289,6 +313,34 @@ enum ReminderService {
                                       hour: components.hour, minute: components.minute, second: components.second)
             let trigger = UNCalendarNotificationTrigger(dateMatching: date, repeats: false)
             let request = UNNotificationRequest(identifier: reminder.id, content: content, trigger: trigger)
+            try? await center.add(request)
+        }
+
+        // 驿站关门提醒：每天在「关门 - 提前量」重复触发。
+        // 件数 / 站名变化时以同标识重加覆盖；无待取或删设置后
+        // 已在上方 obsolete 清理中取消，不会再响。
+        for closing in closingPlan {
+            guard !Task.isCancelled else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "驿站关门提醒"
+            content.body = privateMode
+                ? "有 \(closing.count) 件包裹待取，请打开取件通查看。"
+                : "\(closing.station) \(closing.hours.closeText) 关门，还有 \(closing.count) 件待取。"
+            content.sound = .default
+            content.userInfo = ["stationKey": closing.key, "private": privateMode]
+            let fireMinute = closing.fireMinuteOfDay
+            if let previous = existingClosing[closing.id],
+               previous.content.userInfo["private"] as? Bool == privateMode,
+               previous.content.title == content.title, previous.content.body == content.body,
+               let trigger = previous.trigger as? UNCalendarNotificationTrigger,
+               trigger.repeats,
+               trigger.dateComponents.hour == fireMinute / 60,
+               trigger.dateComponents.minute == fireMinute % 60 { continue }
+            let trigger = UNCalendarNotificationTrigger(
+                dateMatching: DateComponents(hour: fireMinute / 60,
+                                             minute: fireMinute % 60, second: 0),
+                repeats: true)
+            let request = UNNotificationRequest(identifier: closing.id, content: content, trigger: trigger)
             try? await center.add(request)
         }
     }

@@ -202,3 +202,153 @@ enum StarPrompt {
         defaults.set(true, forKey: shownKey)
     }
 }
+
+// MARK: - 驿站营业时间与关门提醒
+
+/// 单个驿站的营业时间设置。时刻一律存「当日分钟数」0..<1440，
+/// 关门 00:30 存 30（次日凌晨关门），与 ActivityWindow 口径一致。
+struct StationHours: Codable, Equatable {
+    /// 展示名（别名归一后的驿站名）；无待取件时列表靠它显示。
+    var name: String = ""
+    /// 开门时刻（可选，仅展示，不参与提醒调度）。
+    var openMinute: Int?
+    /// 关门时刻，必填。
+    var closeMinute: Int = 21 * 60 + 30
+    /// 提前量（分钟），默认 30，界面提供 15 / 30 / 60。
+    var leadMinutes: Int = 30
+
+    init(name: String = "", openMinute: Int? = nil,
+         closeMinute: Int = 21 * 60 + 30, leadMinutes: Int = 30) {
+        self.name = name
+        self.openMinute = openMinute
+        self.closeMinute = closeMinute
+        self.leadMinutes = leadMinutes
+    }
+
+    // 容错解码：旧数据 / 未来字段缺失时给默认值，不整表丢失。
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        openMinute = try c.decodeIfPresent(Int.self, forKey: .openMinute)
+        closeMinute = try c.decodeIfPresent(Int.self, forKey: .closeMinute) ?? 21 * 60 + 30
+        leadMinutes = try c.decodeIfPresent(Int.self, forKey: .leadMinutes) ?? 30
+    }
+
+    /// "21:30" 形式的时刻文本（关门 / 开门展示共用）。
+    static func clockText(_ minute: Int) -> String {
+        let value = ((minute % 1440) + 1440) % 1440
+        return String(format: "%02d:%02d", value / 60, value % 60)
+    }
+
+    var closeText: String { Self.clockText(closeMinute) }
+}
+
+/// 驿站营业时间的存取：整表 JSON 存 UserDefaults，
+/// 键为别名归一 + 规范化后的驿站名（见 `key(for:aliases:)`）。
+enum StationHoursSettings {
+    static let preference = "station.hours.v1"
+
+    /// 驿站名的存储键：先经别名归一，再做与分组一致的规范化
+    /// （去多余空白、全半角与大小写折叠），保证设置与待取件对得上。
+    static func key(for station: String, aliases: StationAliases) -> String {
+        PickupCode.normalizedStation(aliases.name(station))
+    }
+
+    static func load(defaults: UserDefaults = .standard) -> [String: StationHours] {
+        guard let data = defaults.data(forKey: preference),
+              let table = try? JSONDecoder().decode([String: StationHours].self, from: data)
+        else { return [:] }
+        return table
+    }
+
+    static func save(_ table: [String: StationHours], defaults: UserDefaults = .standard) {
+        if table.isEmpty {
+            defaults.removeObject(forKey: preference)
+        } else if let data = try? JSONEncoder().encode(table) {
+            defaults.set(data, forKey: preference)
+        }
+    }
+}
+
+/// 关门提醒的纯逻辑：下一次提醒时刻 + 按站汇总的提醒计划。
+/// 调度（本地通知）由 ReminderService 消费计划，每天重复触发；
+/// 无待取件或未设置营业时间的驿站不进计划，对应通知随之取消。
+enum StationClosingReminder {
+    static let prefix = "station-closing-"
+
+    struct Plan: Equatable {
+        /// 存储键（归一后的驿站名），通知标识据此稳定生成。
+        let key: String
+        /// 展示名（别名归一后的驿站名）。
+        let station: String
+        /// 该站当前待取件数。
+        let count: Int
+        let hours: StationHours
+        /// 下一次提醒时刻（关门前提前量，已过则顺延到明天同一时刻）。
+        let fireDate: Date
+        var id: String { StationClosingReminder.prefix + key }
+        /// 每天重复触发的当日分钟数（关门 - 提前量，跨午夜取模）。
+        var fireMinuteOfDay: Int {
+            ((hours.closeMinute - hours.leadMinutes) % 1440 + 1440) % 1440
+        }
+    }
+
+    /// 下一次「关门前提前量」时刻。
+    /// - 关门 21:30、提前 30 分钟 → 每天 21:00；今天已过则明天。
+    /// - 关门 00:30（凌晨）、提前 30 分钟 → 每天 00:00；
+    ///   提前 60 分钟 → 前一晚 23:30。统一按当日分钟数取模，
+    ///   再取严格晚于 now 的下一次出现，跨午夜自然成立。
+    /// - 时刻或提前量非法（关门不在 0..<1440、提前量不在 0...720）返回 nil。
+    static func nextFireDate(closeMinute: Int, leadMinutes: Int,
+                             now: Date, calendar: Calendar = .current) -> Date? {
+        guard (0..<1440).contains(closeMinute), (0...720).contains(leadMinutes)
+        else { return nil }
+        let fire = ((closeMinute - leadMinutes) % 1440 + 1440) % 1440
+        let time = DateComponents(hour: fire / 60, minute: fire % 60, second: 0)
+        return calendar.nextDate(after: now, matching: time, matchingPolicy: .nextTime)
+    }
+
+    /// 当前有待取件的驿站（别名归一后分组），供设置列表与计划共用。
+    /// 空站名记录不属于任何驿站，不计入。
+    static func pendingStations(_ codes: [PickupCode], aliases: StationAliases)
+        -> [(key: String, name: String, count: Int)] {
+        var order: [String] = []
+        var names: [String: String] = [:]
+        var counts: [String: Int] = [:]
+        for item in codes where !item.isPickedUp && item.deletedAt == nil {
+            let display = aliases.name(item.station)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !display.isEmpty else { continue }
+            let key = PickupCode.normalizedStation(display)
+            if counts[key] == nil {
+                order.append(key)
+                names[key] = display
+            }
+            counts[key, default: 0] += 1
+        }
+        return order.map { (key: $0, name: names[$0] ?? $0, count: counts[$0] ?? 0) }
+    }
+
+    /// 生成关门提醒计划：只含「已设置营业时间且仍有待取件」的驿站，
+    /// 按下一次提醒时刻升序，超出 limit 时保留最近的。
+    static func plan(_ codes: [PickupCode], hours table: [String: StationHours],
+                     aliases: StationAliases, now: Date,
+                     calendar: Calendar = .current, limit: Int) -> [Plan] {
+        guard limit > 0, !table.isEmpty else { return [] }
+        var plans: [Plan] = []
+        for station in pendingStations(codes, aliases: aliases) {
+            guard let hours = table[station.key],
+                  let fire = nextFireDate(closeMinute: hours.closeMinute,
+                                          leadMinutes: hours.leadMinutes,
+                                          now: now, calendar: calendar)
+            else { continue }
+            plans.append(Plan(key: station.key, station: station.name,
+                              count: station.count, hours: hours, fireDate: fire))
+        }
+        plans.sort {
+            if $0.fireDate != $1.fireDate { return $0.fireDate < $1.fireDate }
+            return $0.key < $1.key
+        }
+        return Array(plans.prefix(limit))
+    }
+}

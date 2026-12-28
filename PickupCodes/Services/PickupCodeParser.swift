@@ -4,6 +4,8 @@ import Foundation
 struct ParsedPickup: Identifiable, Equatable {
     var code: String = ""
     var station: String = ""
+    /// 自助取件柜柜号，如 "1号柜"；无柜号为空串
+    var locker: String = ""
     var carrier: String = ""
     var platform: PickupPlatform = .sms
     /// 备注（如手机尾号）
@@ -15,10 +17,14 @@ struct ParsedPickup: Identifiable, Equatable {
     /// 是否由 AI 兜底解析（核对页/详情标记用）
     var aiParsed = false
 
-    var id: String { [code, station, carrier, note].joined(separator: "\u{1F}") }
+    var id: String { [code, station, locker, carrier, note].joined(separator: "\u{1F}") }
 
-    func differentParcel(carrier otherCarrier: String, note otherNote: String) -> Bool {
+    /// 两边都明确且不同才算不同包裹：同码同站分属 1号柜/2号柜是两件，
+    /// 一边没写柜号（催取短信常省略）仍按同一件合并，不重复入库。
+    func differentParcel(carrier otherCarrier: String, note otherNote: String,
+                         locker otherLocker: String = "") -> Bool {
         (!carrier.isEmpty && !otherCarrier.isEmpty && carrier != otherCarrier) ||
+        (!locker.isEmpty && !otherLocker.isEmpty && locker != otherLocker) ||
         (note.hasPrefix("尾号") && otherNote.hasPrefix("尾号") && note.prefix(6) != otherNote.prefix(6))
     }
 
@@ -176,10 +182,15 @@ enum PickupCodeParser {
             let digits = joined[range].compactMap { $0.wholeNumberValue }.map(String.init).joined()
             if digits.count == joined[range].count { joined.replaceSubrange(range, with: digits) }
         }
-        // 「取件码6号柜123456」「取件码四号柜 123456」：N号柜是位置前缀
-        // 不是码本体，把柜号挪到码后括注，码才能被标签正则认出。
+        // 「取件码6号柜123456」「取件码四号柜 123456」「取件码2号自助柜123456」：
+        // N号柜是位置前缀不是码本体，把柜号挪到码后括注，
+        // 码才能被标签正则认出，括注里的柜号再由 LockerLabel 提取。
         joined = joined.replacingOccurrences(
-            of: #"(取件码|提货码|开柜码|自提码|取货码|柜码|取件密码|开柜密码)\s*([0-9]{1,2}|[一二三四五六七八九十]{1,3})号(柜|格|机)\s*[：:]?\s*([A-Za-z0-9][A-Za-z0-9\-]{2,15})"#,
+            of: #"(取件码|提货码|开柜码|自提码|取货码|柜码|取件密码|开柜密码)\s*([0-9０-９]{1,2}|[一二两三四五六七八九十]{1,3})号(自助取件柜|自助柜|快递柜|智能柜|自提柜|包裹柜|取件柜|柜|格|机)\s*[：:]?\s*([A-Za-z0-9][A-Za-z0-9\-]{2,15})"#,
+            with: "$1$4（$2号$3）", options: .regularExpression)
+        // 「取件码柜号3：123456」同理，柜号标签夹在取件码标签与码之间。
+        joined = joined.replacingOccurrences(
+            of: #"(取件码|提货码|开柜码|自提码|取货码|柜码|取件密码|开柜密码)\s*(柜|格|机)号\s*([0-9０-９]{1,2}|[一二两三四五六七八九十]{1,3})\s*[：:]?\s*([A-Za-z0-9][A-Za-z0-9\-]{2,15})"#,
             with: "$1$4（$2号$3）", options: .regularExpression)
         return joined
     }
@@ -260,7 +271,7 @@ enum PickupCodeParser {
                     // 同码催取常不带驿站名：一边无站一边有站视为同一件合并，
                     // 两边都有站且不同仍是两件（同码不同站不吞）。
                     && ($0.station == item.station || $0.station.isEmpty || item.station.isEmpty)
-                    && !item.differentParcel(carrier: $0.carrier, note: $0.note)
+                    && !item.differentParcel(carrier: $0.carrier, note: $0.note, locker: $0.locker)
                     && !item.platformConflicts(with: $0.platform)
             }) {
                 results[index] = merged(results[index], item)
@@ -274,6 +285,7 @@ enum PickupCodeParser {
     private static func merged(_ first: ParsedPickup, _ second: ParsedPickup) -> ParsedPickup {
         var result = first
         if result.station.isEmpty { result.station = second.station }
+        if result.locker.isEmpty { result.locker = second.locker }
         if result.carrier.isEmpty { result.carrier = second.carrier }
         if result.platform == .sms || result.platform == .other { result.platform = second.platform }
         // 截止时间冲突取较早者先预警。
@@ -408,13 +420,14 @@ enum PickupCodeParser {
         let cleaned = segment.folding(options: .widthInsensitive, locale: nil)
             .replacingOccurrences(of: "\n", with: " ")
         let station = extractStation(from: cleaned)
+        let locker = LockerLabel.extract(from: cleaned)
         let carrier = extractCarrier(from: cleaned)
         let platform = detectPlatform(from: cleaned)
         let note = extractNote(from: cleaned)
         let rawText = segment.trimmingCharacters(in: .whitespacesAndNewlines)
         let deadline = LockerDeadline.detect(cleaned)
         return codes.map {
-            ParsedPickup(code: $0, station: station, carrier: carrier,
+            ParsedPickup(code: $0, station: station, locker: locker, carrier: carrier,
                          platform: platform, note: note, rawText: rawText, freeUntil: deadline)
         }
     }

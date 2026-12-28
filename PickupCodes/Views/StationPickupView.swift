@@ -17,6 +17,8 @@ struct StationPickupView: View {
     @State private var originalBrightness: CGFloat?
     @State private var originalIdle: Bool?
     @State private var feedback = 0
+    /// 合卡核销模式：同驿站多件合成一张卡逐个划掉（与逐件大字出示切换）
+    @State private var combined = false
 
     var body: some View {
         let ids = Set(group.items.map(\.uuid))
@@ -32,7 +34,16 @@ struct StationPickupView: View {
                         .font(.subheadline.weight(.medium))
                 }
                 .padding(.horizontal, 22)
-                if pending.isEmpty {
+                Picker("取件方式", selection: $combined) {
+                    Text("逐件出示").tag(false)
+                    Text("合卡核销").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 22)
+                if combined {
+                    StationCombinedCardView(items: group.items, store: store,
+                                            stationName: group.station)
+                } else if pending.isEmpty {
                     Spacer()
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 68))
@@ -57,6 +68,14 @@ struct StationPickupView: View {
                                         .strikethrough(!pending.contains(item.uuid))
                                         .privacySensitive()
                                         .accessibilityLabel("取件码 " + item.code.map { String($0) }.joined(separator: " "))
+                                    if !item.locker.isEmpty {
+                                        Label(item.locker, systemImage: "archivebox.fill")
+                                            .font(.title3.weight(.semibold))
+                                            .foregroundStyle(AppPalette.accent)
+                                            .padding(.horizontal, 14)
+                                            .padding(.vertical, 6)
+                                            .background(AppPalette.badge, in: Capsule())
+                                    }
                                     Text([item.carrier, item.platformRaw, item.note].filter { !$0.isEmpty }
                                         .joined(separator: " · "))
                                         .multilineTextAlignment(.center)
@@ -132,8 +151,8 @@ struct StationPickupView: View {
                     Label("撤销上次取件", systemImage: "arrow.uturn.backward")
                         .frame(minHeight: 44)
                 }
-                .disabled(lastPicked == nil)
-                .opacity(lastPicked == nil ? 0 : 1)
+                .disabled(lastPicked == nil || combined)
+                .opacity(lastPicked == nil || combined ? 0 : 1)
                 .accessibilityHidden(lastPicked == nil)
             }
             .padding(.vertical, compact ? 0 : 8)

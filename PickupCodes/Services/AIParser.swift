@@ -274,6 +274,10 @@ enum AIParser {
             let matches = messages.filter { validate(candidate, in: $0) }
             guard matches.count == 1 else { return nil }
             candidate.rawText = matches[0]
+            // 模型漏填柜号时从本条原文补提取，不借相邻短信的柜号。
+            if candidate.locker.isEmpty {
+                candidate.locker = LockerLabel.extract(from: matches[0])
+            }
             return candidate
         }
         return PickupCodeParser.applyRules(rules, to: verified)
@@ -321,6 +325,7 @@ enum AIParser {
         struct Item: Decodable {
             var code: String
             var station: String?
+            var locker: String?
             var carrier: String?
             var platform: String?
             var note: String?
@@ -330,8 +335,8 @@ enum AIParser {
 
     private static let instructions = """
     你是快递取件短信解析器。从用户给的短信/OCR文本中提取所有取件码，输出 JSON，不要解释。
-    格式：{"items":[{"code":"取件码","station":"驿站或网点名","carrier":"快递公司","platform":"淘宝/拼多多/京东/抖音/菜鸟/短信","note":"取件密码等备注"}]}
-    规则：只提取真实取件码，验证码、手机号、订单号、金额、年份不是取件码；没有取件码时输出 {"items":[]}；字段不确定就留空字符串。
+    格式：{"items":[{"code":"取件码","station":"驿站或网点名","locker":"柜号如1号柜","carrier":"快递公司","platform":"淘宝/拼多多/京东/抖音/菜鸟/短信","note":"取件密码等备注"}]}
+    规则：只提取真实取件码，验证码、手机号、订单号、金额、年份不是取件码；没有取件码时输出 {"items":[]}；字段不确定就留空字符串。locker 只填自助取件柜柜号（如"1号柜""2号柜""6号格"，中文数字转阿拉伯数字），没有柜号留空；同码分属不同柜号时分别输出一条。
     """
 
     /// 与本地解析统一码形态：去首尾空白、全角转半角、减号归一、大写、去掉首尾连字符。
@@ -365,6 +370,7 @@ enum AIParser {
             ParsedPickup(
                 code: normalizedCode(item.code),
                 station: String((item.station ?? "").prefix(64)),
+                locker: LockerLabel.normalized(item.locker),
                 carrier: String((item.carrier ?? "").prefix(32)),
                 platform: mappedPlatform(item.platform),
                 note: String((item.note ?? "").prefix(128)),

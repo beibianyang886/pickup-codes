@@ -7,6 +7,8 @@ struct PickupCodeListView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var stationSession: PickupResults.StationGroup?
+    /// 点按卡片进详情（长按直达多选，不再用 NavigationLink+长按菜单）
+    @State private var detailItem: PickupCode?
     @State private var shareBatch: PickupShare?
     @State private var editing: PickupCode?
     @AppStorage("beta.pickupOrder") private var order: PickupOrder = .smart
@@ -98,6 +100,31 @@ struct PickupCodeListView: View {
                     Label(allSelected ? "取消全选" : "全选",
                           systemImage: allSelected
                               ? "circle.dashed" : "checkmark.circle.fill")
+                }
+                // 长按直达多选后，原长按菜单的单条功能（复制/编辑/置顶/分享）
+                // 在选中恰好一条时从这里进入，不丢功能。
+                if visibleSelection.count == 1,
+                   let single = codes.first(where: { visibleSelection.contains($0.uuid) }) {
+                    Divider()
+                    Button { UIPasteboard.general.string = single.code; feedbackTrigger += 1 } label: {
+                        Label("复制取件码", systemImage: "doc.on.doc")
+                    }
+                    Button { editing = store.item(id: single.uuid) } label: {
+                        Label("编辑与截止时间", systemImage: "pencil")
+                    }
+                    if !single.isPickedUp {
+                        Button {
+                            store.perform(single.pinned ? "已取消置顶" : "已置顶", ids: [single.uuid]) {
+                                store.update(id: single.uuid) { $0.pinned.toggle() }
+                            }
+                        } label: {
+                            Label(single.pinned ? "取消置顶" : "置顶",
+                                  systemImage: single.pinned ? "pin.slash" : "pin")
+                        }
+                        Button { shareBatch = PickupShare([single]) } label: {
+                            Label("分享", systemImage: "square.and.arrow.up")
+                        }
+                    }
                 }
                 Divider()
                 Button {
@@ -235,6 +262,9 @@ struct PickupCodeListView: View {
             }
             .fullScreenCover(item: $stationSession) { group in
                 StationPickupView(group: group)
+            }
+            .navigationDestination(item: $detailItem) { item in
+                PickupCodeDetailView(initialItem: item)
             }
             .sheet(isPresented: $showingTrash) {
                 NavigationStack {
@@ -655,12 +685,30 @@ struct PickupCodeListView: View {
                 .accessibilityLabel(selectedIDs.contains(item.uuid)
                                     ? "取消选择 \(item.code)" : "选择 \(item.code)")
             } else {
-                NavigationLink {
-                    PickupCodeDetailView(initialItem: item)
-                } label: {
-                    PickupCodeRow(item: item)
+                // 点按进详情，长按直达多选并选中该条（替代旧长按快捷菜单；
+                // 菜单里的复制/编辑/置顶/分享在多选模式选中单条时从右上角
+                // 「…」菜单进入，见 actionsMenu 单选区）。
+                PickupCodeRow(item: item)
+                .contentShape(Rectangle())
+                .gesture(
+                    LongPressGesture(minimumDuration: 0.45)
+                        .onEnded { _ in
+                            withAnimation(reduceMotion ? nil : .pickupSpring) {
+                                isSelecting = true
+                                selectedIDs = [item.uuid]
+                            }
+                            selectionFeedback += 1
+                        }
+                        .exclusively(before: TapGesture().onEnded {
+                            detailItem = item
+                        })
+                )
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("点按查看详情，长按进入多选")
+                .accessibilityAction(named: "进入多选") {
+                    isSelecting = true
+                    selectedIDs = [item.uuid]
                 }
-                .contextMenu { quickActions(item) }
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button {
                         requestDelete([item.uuid])
@@ -699,38 +747,6 @@ struct PickupCodeListView: View {
             .padding(.horizontal, 18).frame(minHeight: 48)
             .background(.regularMaterial, in: Capsule())
             .padding(.horizontal, 18).padding(.bottom, 8)
-        }
-    }
-
-    @ViewBuilder
-    private func quickActions(_ item: PickupCode) -> some View {
-        Button { UIPasteboard.general.string = item.code; feedbackTrigger += 1 } label: {
-            Label("复制取件码", systemImage: "doc.on.doc")
-        }
-        Button { editing = store.item(id: item.uuid) } label: {
-            Label("编辑与截止时间", systemImage: "pencil")
-        }
-        if !item.isPickedUp {
-            Button {
-                store.perform(item.pinned ? "已取消置顶" : "已置顶", ids: [item.uuid]) {
-                    store.update(id: item.uuid) { $0.pinned.toggle() }
-                }
-            } label: {
-                Label(item.pinned ? "取消置顶" : "置顶", systemImage: item.pinned ? "pin.slash" : "pin")
-            }
-            Button { shareBatch = PickupShare([item]) } label: {
-                Label("分享", systemImage: "square.and.arrow.up")
-            }
-        }
-        Button {
-            store.perform(item.isPickedUp ? "已恢复待取" : "已标记取件", ids: [item.uuid]) {
-                store.togglePickedUp(id: item.uuid)
-            }
-        } label: {
-            Label(item.isPickedUp ? "恢复待取" : "标记已取", systemImage: "checkmark.circle")
-        }
-        Button(role: .destructive) { requestDelete([item.uuid]) } label: {
-            Label("删除", systemImage: "trash")
         }
     }
 
@@ -978,11 +994,15 @@ struct PickupCodeRow: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
                         codeText.fixedSize()
+                        lockerTag
                         Spacer(minLength: 0)
                         platformTag.fixedSize()
                     }
                     VStack(alignment: .leading, spacing: 5) {
-                        codeText
+                        HStack(spacing: 8) {
+                            codeText
+                            lockerTag
+                        }
                         platformTag
                     }
                 }
@@ -1015,6 +1035,20 @@ struct PickupCodeRow: View {
             .strikethrough(item.isPickedUp)
             .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
             .minimumScaleFactor(0.65)
+    }
+
+    /// 自助取件柜柜号标签（如「1号柜」），有才显示，紧贴取件码。
+    @ViewBuilder
+    private var lockerTag: some View {
+        if !item.locker.isEmpty {
+            Label(item.locker, systemImage: "archivebox.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(AppPalette.accent)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(AppPalette.badge, in: Capsule())
+                .fixedSize()
+        }
     }
 
     private var platformTag: some View {

@@ -51,10 +51,11 @@ struct ImportReviewView: View {
         let updating = Set(plan.updates.values.map {
             AutoImport.duplicateKey(code: $0.code, station: $0.station)
         })
-        let groups = Dictionary(grouping: chosen) { AutoImport.duplicateKey(code: $0.code, station: $0.station) }
-        let existing = Set(store.codes.lazy.filter { !$0.isPickedUp }.map {
-            AutoImport.duplicateKey(code: $0.code, station: $0.station)
-        })
+        // 同码同站不同柜是不同包裹，警告分组带上柜号，不误报重复。
+        let groups = Dictionary(grouping: chosen) {
+            AutoImport.duplicateKey(code: $0.code, station: $0.station) + "|" + $0.locker
+        }
+        let pendingExisting = store.codes.filter { !$0.isPickedUp }
         return NavigationStack {
             List {
                 Section {
@@ -87,6 +88,11 @@ struct ImportReviewView: View {
                 ForEach(items.indices, id: \.self) { index in
                     let item = items[index]
                     let key = AutoImport.duplicateKey(code: item.code, station: item.station)
+                    let groupKey = key + "|" + item.locker
+                    let hasExisting = pendingExisting.contains {
+                        AutoImport.duplicateKey(code: $0.code, station: $0.station) == key &&
+                        !item.differentParcel(carrier: $0.carrier, note: $0.note, locker: $0.locker)
+                    }
                     Section {
                         if item.aiParsed {
                             Label("AI 解析", systemImage: "sparkles")
@@ -103,6 +109,7 @@ struct ImportReviewView: View {
                             .keyboardType(.asciiCapable)
                         TextField("驿站或快递柜", text: $drafts[index].station)
                         TextField("快递公司", text: $drafts[index].carrier)
+                        TextField("柜号（如 1号柜）", text: $drafts[index].locker)
                         TextField("备注", text: $drafts[index].note)
                         DeadlinePicker(date: $drafts[index].freeUntil)
                         Picker("平台", selection: $drafts[index].platform) {
@@ -113,10 +120,10 @@ struct ImportReviewView: View {
                         } else if updating.contains(key) {
                             Label("将更新已有包裹的提醒，保留原取件码", systemImage: "clock.arrow.circlepath")
                                 .foregroundStyle(AppPalette.accent)
-                        } else if existing.contains(key) {
+                        } else if hasExisting {
                             Label("待取列表已有同码同站记录", systemImage: "exclamationmark.circle")
                                 .foregroundStyle(.orange)
-                        } else if (groups[key]?.count ?? 0) > 1 {
+                        } else if (groups[groupKey]?.count ?? 0) > 1 {
                             Label("本批有同码同站记录", systemImage: "exclamationmark.circle")
                                 .foregroundStyle(.orange)
                         } else if item.station.isEmpty {

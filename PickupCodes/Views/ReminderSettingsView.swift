@@ -17,6 +17,7 @@ struct ReminderSettingsView: View {
     @AppStorage(ReminderService.activityWindowEndKey) private var windowEnd = 22 * 60
     @State private var denied = false
     @State private var clock = Date()
+    @State private var stationHoursCount = StationHoursSettings.load().count
 
     private var fixedTime: Binding<Bool> {
         Binding(get: { minute >= 0 }, set: { enabled in
@@ -70,6 +71,20 @@ struct ReminderSettingsView: View {
                 Text("仅用于有明确截止时间的包裹。提前提醒时刻已过时，改在到期时通知。")
             }
             Section {
+                NavigationLink {
+                    StationHoursView()
+                } label: {
+                    HStack {
+                        Text("驿站营业时间")
+                        Spacer()
+                        Text(stationHoursCount > 0 ? "已设 \(stationHoursCount) 个驿站" : "未设置")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                Text("给驿站设关门时间后，有待取件时每天在关门前提醒，取完自动取消。")
+            }
+            Section {
                 Toggle("灵动岛和锁屏实时活动隐藏码与站名", isOn: $hideActivity)
                 Toggle("按取件时段更新灵动岛", isOn: $windowEnabled)
                 if windowEnabled {
@@ -91,7 +106,10 @@ struct ReminderSettingsView: View {
         }
         .navigationTitle("提醒与隐私")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { refreshClock() }
+        .onAppear {
+            refreshClock()
+            stationHoursCount = StationHoursSettings.load().count
+        }
         .task(id: phase) {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             denied = settings.authorizationStatus == .denied

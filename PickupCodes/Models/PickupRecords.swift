@@ -9,6 +9,9 @@ struct PickupCode: Codable, Identifiable, Equatable, Hashable {
     var code: String
     /// 驿站 / 网点 / 快递柜名称
     var station: String
+    /// 自助取件柜柜号，如 "1号柜"、"2号柜"、"6号格"；无柜号为空串。
+    /// 旧版 JSON 无此字段时容错解码为空串，加载时再从 rawText 回填。
+    var locker = ""
     /// 快递公司，如 "中通"、"顺丰"
     var carrier: String
     /// 平台来源（存 rawValue）
@@ -38,6 +41,7 @@ struct PickupCode: Codable, Identifiable, Equatable, Hashable {
     init(uuid: UUID = UUID(),
          code: String,
          station: String = "",
+         locker: String = "",
          carrier: String = "",
          platform: PickupPlatform = .other,
          createdAt: Date = Date(),
@@ -48,6 +52,7 @@ struct PickupCode: Codable, Identifiable, Equatable, Hashable {
         self.uuid = uuid
         self.code = code
         self.station = station
+        self.locker = locker
         self.carrier = carrier
         self.platformRaw = platform.rawValue
         self.createdAt = createdAt
@@ -65,6 +70,7 @@ struct PickupCode: Codable, Identifiable, Equatable, Hashable {
         uuid = try c.decodeIfPresent(UUID.self, forKey: .uuid) ?? UUID()
         code = try c.decodeIfPresent(String.self, forKey: .code) ?? ""
         station = try c.decodeIfPresent(String.self, forKey: .station) ?? ""
+        locker = try c.decodeIfPresent(String.self, forKey: .locker) ?? ""
         carrier = try c.decodeIfPresent(String.self, forKey: .carrier) ?? ""
         platformRaw = try c.decodeIfPresent(String.self, forKey: .platformRaw)
             ?? PickupPlatform.other.rawValue
@@ -81,6 +87,114 @@ struct PickupCode: Codable, Identifiable, Equatable, Hashable {
     }
 }
 
+
+/// 自助取件柜柜号提取与归一：统一存成「1号柜」形式（格/机保留原字，
+/// 自助柜/快递柜等长后缀收成「柜」，中文数字转阿拉伯数字）。
+/// 放记录层而非解析器：Store 加载回填旧记录时不依赖解析器，
+/// 解析器与 AI 结果归一共用同一套口径。
+enum LockerLabel {
+    private static let number = #"[0-9]{1,2}|[一二两三四五六七八九十]{1,3}|[A-Za-z]"#
+    private static let suffix = #"自助取件柜|自助柜|快递柜|智能柜|自提柜|包裹柜|取件柜|柜|格|机"#
+    /// 三种写法：柜号3 / 柜号：3号格、2号自助柜 / 四号柜 / 6号格、
+    /// 快递柜2号。柜台（服务柜台）、号楼/号门/号店不是柜号，排除。
+    private static let patterns: [NSRegularExpression] = [
+        #"(柜|格|机)\s*号\s*[为是：:]?\s*("# + number + #")\s*号?\s*("# + suffix + #")?(?![0-9A-Za-z])"#,
+        #"(?<![0-9A-Za-z])("# + number + #")\s*号\s*("# + suffix + #")(?!台)"#,
+        #"(?:自助取件柜|自助柜|快递柜|智能柜|自提柜|包裹柜|取件柜)\s*("# + number + #")\s*号(?![0-9楼门店])"#
+    ].map { try! NSRegularExpression(pattern: $0) }
+
+    /// 从一段文本里提取第一个柜号；没有返回空串。
+    static func extract(from text: String) -> String {
+        let folded = text.folding(options: .widthInsensitive, locale: nil)
+            .replacingOccurrences(of: "櫃", with: "柜")
+            .replacingOccurrences(of: "號", with: "号")
+        var candidates: [(location: Int, order: Int, label: String)] = []
+        for (order, pattern) in patterns.enumerated() {
+            for match in pattern.matches(in: folded, range: NSRange(folded.startIndex..., in: folded)) {
+                func group(_ index: Int) -> String? {
+                    guard index < match.numberOfRanges,
+                          let range = Range(match.range(at: index), in: folded) else { return nil }
+                    return String(folded[range])
+                }
+                let label: String?
+                switch order {
+                case 0: // 柜号3：后缀缺省用标签字（柜号→柜、格号→格）
+                    label = group(2).flatMap { value(group(1), $0, group(3)) }
+                case 1:
+                    label = group(1).flatMap { value(nil, $0, group(2)) }
+                default: // 快递柜2号：后缀恒为柜
+                    label = group(1).flatMap { value("柜", $0, nil) }
+                }
+                if let label {
+                    candidates.append((match.range.location, order, label))
+                }
+            }
+        }
+        return candidates.min { ($0.location, $0.order) < ($1.location, $1.order) }?.label ?? ""
+    }
+
+    /// AI 返回的 locker 字段归一：容忍「柜号1」「一号柜」「2号自助柜」
+    /// 与裸数字/字母「1」「A」；认不出的形态丢弃为空串，不整条失败。
+    static func normalized(_ raw: String?) -> String {
+        let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: .widthInsensitive, locale: nil)
+        guard !trimmed.isEmpty else { return "" }
+        let extracted = extract(from: trimmed)
+        if !extracted.isEmpty { return extracted }
+        if let label = value("柜", trimmed, nil) { return label }
+        if trimmed.count == 2, trimmed.hasSuffix("柜"),
+           let label = value("柜", String(trimmed.dropLast()), nil) { return label }
+        return ""
+    }
+
+    /// 数字（阿拉伯/中文/字母）+ 后缀拼成规范柜号；数字形态不合法返回 nil。
+    private static func value(_ label: String?, _ rawNumber: String, _ rawSuffix: String?) -> String? {
+        guard let number = converted(rawNumber) else { return nil }
+        let suffix: String
+        switch rawSuffix {
+        case "格": suffix = "格"
+        case "机": suffix = "机"
+        case nil: suffix = (label == "格" || label == "机") ? label! : "柜"
+        default: suffix = "柜"
+        }
+        return "\(number)号\(suffix)"
+    }
+
+    private static func converted(_ raw: String) -> String? {
+        let digits: [Character: Int] = ["零": 0, "一": 1, "二": 2, "两": 2, "三": 3,
+                                        "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9]
+        if raw.count == 1, let letter = raw.first, letter.isASCII, letter.isLetter {
+            return raw.uppercased()
+        }
+        if let arabic = Int(raw), (0...99).contains(arabic) { return String(arabic) }
+        if raw.contains("十") {
+            let parts = raw.split(separator: "十", omittingEmptySubsequences: false)
+            guard parts.count == 2, parts[0].count <= 1, parts[1].count <= 1,
+                  parts[0].first.map({ digits[$0] != nil }) ?? true,
+                  parts[1].first.map({ digits[$0] != nil }) ?? true else { return nil }
+            let tens = parts[0].first.flatMap { digits[$0] } ?? 1
+            let ones = parts[1].first.flatMap { digits[$0] } ?? 0
+            return String(tens * 10 + ones)
+        }
+        if raw.count == 1, let digit = raw.first.flatMap({ digits[$0] }) {
+            return String(digit)
+        }
+        return nil
+    }
+}
+
+extension PickupCode {
+    /// 旧记录回填：locker 为空且原始短信里有柜号时补上，其余原样返回。
+    /// Store 加载 codes 后对每条调用；已落盘的 locker 不被原文覆盖。
+    func backfilledLocker() -> PickupCode {
+        guard locker.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return self }
+        let found = LockerLabel.extract(from: rawText)
+        guard !found.isEmpty else { return self }
+        var copy = self
+        copy.locker = found
+        return copy
+    }
+}
 
 /// 现有 codes.json 数组同时保存正常与最近删除的记录，一次原子写完成移动。
 struct PickupArchive {
@@ -189,7 +303,7 @@ struct PickupResults {
                         }
                         return field.range(of: word, options: [.caseInsensitive, .widthInsensitive]) != nil
                     }
-                    if contains(item.code) || contains(item.station) || (!aliases.names.isEmpty && contains(aliases.name(item.station))) || contains(item.carrier)
+                    if contains(item.code) || contains(item.station) || contains(item.locker) || (!aliases.names.isEmpty && contains(aliases.name(item.station))) || contains(item.carrier)
                         || contains(item.platformRaw) || contains(item.note)
                         || (item.station.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             && item.platform == .other && contains("短信")) { return true }

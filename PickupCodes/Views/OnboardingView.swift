@@ -14,7 +14,22 @@ private struct OnboardStep: Identifiable {
     let id: Int
     let title: String
     let detail: String
+    /// 是否有对应系统界面的真实截图；iOS 16/17 版没有截图，用文字示意卡代替，
+    /// 不要拿新版截图冒充旧版界面。
+    var showsImage = true
+    /// 无截图时的示意卡：图标 + 要点按的路径。
+    var symbol = "hand.tap"
+    var tapPath = ""
     var image: String { "onboard-step\(id)" }
+}
+
+/// iOS 16/17 的快捷指令自动化界面与 iOS 18+ 不同（个人自动化流程、
+/// 变量叫「快捷指令输入」、开关是「运行前询问」），教程按系统版本分支。
+/// iOS 16 核对结论：变量名「快捷指令输入」、开关「运行前询问 / 运行时通知」
+/// 与 17 版一致，未查到 16 独有文案差异，故 16/17 共用同一套步骤；
+/// 个别 17 界面把运行方式显示为「立即运行」，文案里一并注明。
+private var usesLegacyShortcutsGuide: Bool {
+    ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 18
 }
 
 private let onboardSteps: [OnboardStep] = [
@@ -30,6 +45,30 @@ private let onboardSteps: [OnboardStep] = [
                 detail: "点动作里的参数，选「输入快捷指令的信息」（即收到的整条短信），保存完成。不用 URL 编码、不用打开链接；之后取件短信一到就会自动导入取件通，锁屏也不受影响。已经配过旧版的，把「URL 编码、文本、打开 URL」三步删掉换成这两步即可。"),
 ]
 
+/// iOS 16/17 版步骤（无真实截图，一步一页文字示意卡）。
+private let legacyOnboardSteps: [OnboardStep] = [
+    OnboardStep(id: 1, title: "第 1 步 · 新建个人自动化",
+                detail: "打开「快捷指令」App → 底部「自动化」→ 右上角 + →「创建个人自动化」→ 选择「信息」。",
+                showsImage: false, symbol: "bolt.fill",
+                tapPath: "快捷指令 → 自动化 → + → 创建个人自动化 → 信息"),
+    OnboardStep(id: 2, title: "第 2 步 · 设置触发条件",
+                detail: "「发件人」留空，不要选；「信息包含」填「取件」，然后点「下一步」。提货码、开柜码短信也靠「取件」二字触发，覆盖更全。",
+                showsImage: false, symbol: "message.fill",
+                tapPath: "发件人留空 → 信息包含填「取件」→ 下一步"),
+    OnboardStep(id: 3, title: "第 3 步 · 添加「导入取件码」动作",
+                detail: "点「添加操作」，搜索「导入」，选择取件通的「导入取件码」动作（注意别选菜鸟的，看清是取件通）。这个动作在后台解析入库，不打开 App，锁屏时也能自动导入。",
+                showsImage: false, symbol: "square.and.arrow.down.fill",
+                tapPath: "添加操作 → 搜索「导入」→ 取件通「导入取件码」"),
+    OnboardStep(id: 4, title: "第 4 步 · 传入短信",
+                detail: "点动作里的参数 →「选择变量」→ 选「快捷指令输入」（即收到的整条短信），然后点「下一步」。不用 URL 编码、不用打开链接。",
+                showsImage: false, symbol: "text.bubble.fill",
+                tapPath: "点参数 → 选择变量 → 快捷指令输入 → 下一步"),
+    OnboardStep(id: 5, title: "第 5 步 · 关询问与通知，完成",
+                detail: "关掉「运行前询问」（如果这一页显示的是「立即运行」，就选「立即运行」），再关掉「运行时通知」，点「完成」。自测一下：让人发一条含取件码的短信，锁屏等一会儿，再打开取件通看是否已自动入库。已经配过旧版的，把「URL 编码、文本、打开 URL」三步删掉换成第 3、4 步即可。",
+                showsImage: false, symbol: "checkmark.circle.fill",
+                tapPath: "关「运行前询问」→ 关「运行时通知」→ 完成"),
+]
+
 struct OnboardingView: View {
     /// 完成/跳过时回调（由呈现方关闭并标记已看）
     var onFinish: () -> Void
@@ -38,7 +77,10 @@ struct OnboardingView: View {
     @State private var rulesSyncMessage = ""
     @State private var showingAISettings = false
     @AppStorage(AIParser.freeProxyEnabledKey) private var freeProxyEnabled = false
-    private let totalPages = onboardSteps.count + 2 // 5 步 + 识别增强页 + 图片教程页
+    private var steps: [OnboardStep] {
+        usesLegacyShortcutsGuide ? legacyOnboardSteps : onboardSteps
+    }
+    private var totalPages: Int { steps.count + 2 } // 5 步 + 识别增强页 + 图片教程页
 
     var body: some View {
         ZStack {
@@ -46,11 +88,11 @@ struct OnboardingView: View {
             VStack(spacing: 0) {
                 header
                 TabView(selection: $page) {
-                    ForEach(onboardSteps) { step in
+                    ForEach(steps) { step in
                         stepPage(step).tag(step.id - 1)
                     }
-                    enhancePage.tag(onboardSteps.count)
-                    tutorialPage.tag(onboardSteps.count + 1)
+                    enhancePage.tag(steps.count)
+                    tutorialPage.tag(steps.count + 1)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .animation(reduceMotion ? nil : .pickupSpring, value: page)
@@ -106,7 +148,7 @@ struct OnboardingView: View {
                     finish()
                 }
             } label: {
-                Text(page == onboardSteps.count ? "查看图片教程"
+                Text(page == steps.count ? (usesLegacyShortcutsGuide ? "查看完整教程" : "查看图片教程")
                      : page == totalPages - 1 ? "开始使用" : "下一步")
                     .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity)
@@ -154,7 +196,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("识别增强（可选）")
                     .font(.title2.weight(.bold))
-                Text("两项都能让识别更准，不想现在弄直接点「查看图片教程」或右上角「跳过」，之后在「关于」页也能设置。")
+                Text(usesLegacyShortcutsGuide ? "两项都能让识别更准，不想现在弄直接点「查看完整教程」或右上角「跳过」，之后在「关于」页也能设置。" : "两项都能让识别更准，不想现在弄直接点「查看图片教程」或右上角「跳过」，之后在「关于」页也能设置。")
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .lineSpacing(4)
@@ -226,13 +268,15 @@ struct OnboardingView: View {
     private var tutorialPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("图片教程")
+                Text(usesLegacyShortcutsGuide ? "完整教程" : "图片教程")
                     .font(.title2.weight(.bold))
-                Text("照着下面 5 步一步步配，约 1 分钟。记得选「立即运行」并关掉「运行时通知」；配好后锁屏时也能自动导入。")
+                Text(usesLegacyShortcutsGuide
+                     ? "照着下面 5 步一步步配，约 1 分钟。记得关掉「运行前询问」（或选「立即运行」）并关掉「运行时通知」；配好后锁屏时也能自动导入。"
+                     : "照着下面 5 步一步步配，约 1 分钟。记得选「立即运行」并关掉「运行时通知」；配好后锁屏时也能自动导入。")
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .lineSpacing(4)
-                ForEach(onboardSteps) { step in
+                ForEach(steps) { step in
                     VStack(alignment: .leading, spacing: 10) {
                         Text(step.title)
                             .font(.headline)
@@ -248,11 +292,29 @@ struct OnboardingView: View {
         }
     }
 
+    /// iOS 16/17 无真实截图时的文字示意卡：图标 + 点按路径，照着点即可。
+    private func legacySchematic(_ step: OnboardStep) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Image(systemName: step.symbol)
+                .font(.title)
+                .foregroundStyle(AppPalette.accent)
+            Text(step.tapPath)
+                .font(.headline)
+                .lineSpacing(4)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .glassCard(cornerRadius: 18)
+        .accessibilityLabel(step.tapPath)
+    }
+
     @ViewBuilder
     private func stepImage(_ step: OnboardStep) -> some View {
+        if !step.showsImage {
+            legacySchematic(step)
+        } else if let uiImage = OnboardingStepImages.image(forStep: step.id) {
         // 第 4、5 步为 Chris 2026-12-18 提供的真实截图（内嵌数据，见文件末尾）；
         // 第 1–3 步为资产目录截图。统一圆角 + 细边框，深色模式下不刺眼。
-        if let uiImage = OnboardingStepImages.image(forStep: step.id) {
             Image(uiImage: uiImage)
                 .resizable()
                 .scaledToFit()

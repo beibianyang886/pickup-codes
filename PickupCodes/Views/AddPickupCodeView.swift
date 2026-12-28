@@ -275,9 +275,11 @@ struct AddPickupCodeView: View {
         let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedStation = station.trimmingCharacters(in: .whitespacesAndNewlines)
         let key = AutoImport.duplicateKey(code: trimmedCode, station: trimmedStation)
+        let suggestedLocker = (suggested?.code == trimmedCode) ? (suggested?.locker ?? "") : ""
         if !confirmed && store.codes.contains(where: {
             !$0.isPickedUp && $0.uuid != editing?.uuid &&
-                AutoImport.duplicateKey(code: $0.code, station: $0.station) == key
+                AutoImport.duplicateKey(code: $0.code, station: $0.station) == key &&
+                !( !suggestedLocker.isEmpty && !$0.locker.isEmpty && suggestedLocker != $0.locker )
         }) {
             if editing == nil, candidates.count == 1,
                !AutoImport.plan(editedBatch.items, existing: store.codes).updates.isEmpty {

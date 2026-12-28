@@ -378,11 +378,13 @@ final class PickupStore: ObservableObject {
                 try FileManager.default.copyItem(at: fileURL, to: copy)
                 pruneRecoveryCopies()
             }
-            let archive = PickupArchive(salvaged)
+            // 旧版记录无 locker 字段：从原始短信回填柜号，有变化随即落盘。
+            let backfilled = salvaged.map { $0.backfilledLocker() }
+            let archive = PickupArchive(backfilled)
             codes = archive.active
             deleted = archive.deleted
             needsRecovery = false
-            if decoded.count != codes.count + deleted.count {
+            if decoded.count != codes.count + deleted.count || backfilled != salvaged {
                 save()
             } else {
                 persistedRevision = revision
@@ -398,7 +400,7 @@ final class PickupStore: ObservableObject {
         // 首次启动（或升级自 SwiftData 版）：尝试迁移旧库。
         if let migrated = LegacySwiftDataMigration.load(support: support),
            !migrated.isEmpty {
-            codes = PickupArchive(migrated).active
+            codes = PickupArchive(migrated.map { $0.backfilledLocker() }).active
             save()
         }
     }

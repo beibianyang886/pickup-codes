@@ -1,0 +1,51 @@
+{
+  "apps": [
+    {
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.security.application-groups"
+        ],
+        "privacy": {}
+      },
+      "bundleIdentifier": "com.chris.pickupcodes",
+      "category": "utilities",
+      "developerName": "Chris",
+      "iconURL": "https://raw.githubusercontent.com/beibianyang886/pickup-codes/main/PickupCodes/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
+      "localizedDescription": "把散落在短信里的取件码收进一个大字列表：复制、截图、分享、快捷指令多通道导入，自动识别驿站与平台；到站取件逐件展示，超时与免费期截止提醒，桌面小组件和灵动岛随时看。最低支持 iOS 16。",
+      "name": "取件通",
+      "subtitle": "驿站取件码，一眼看清",
+      "tintColor": "3A6EA5",
+      "versions": [
+        {
+          "buildVersion": "196",
+          "date": "2026-12-23T23:48:31+08:00",
+          "downloadURL": "https://github.com/beibianyang886/pickup-codes/releases/download/build-196/PickupCodes-unsigned.ipa",
+          "localizedDescription": "免费体验 AI 解析正式上线：本地规则和本机 AI 都认不出的取件短信，可经开发者服务器转发第三方 AI 服务兜底解析，不用注册、不用填 API Key，点开开关即可用；默认关闭，只发送脱敏后的短信片段，服务器不保存短信内容；免费额度有限，繁忙或失败时静默回退本地结果；填了自己的 API Key 时优先用自己的。",
+          "minOSVersion": "16.0",
+          "size": 2751737,
+          "version": "1.0.196"
+        }
+      ]
+    }
+  ],
+  "description": "取件通官方更新源：复制短信、截图识别、快捷指令后台导入，大字列表、到站取件、超时提醒与桌面小组件。",
+  "featuredApps": [
+    "com.chris.pickupcodes"
+  ],
+  "iconURL": "https://raw.githubusercontent.com/beibianyang886/pickup-codes/main/PickupCodes/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
+  "name": "取件通",
+  "news": [
+    {
+      "appID": "com.chris.pickupcodes",
+      "date": "2026-12-23T23:48:31+08:00",
+      "identifier": "release-build-196",
+      "notify": true,
+      "tintColor": "3A6EA5",
+      "title": "取件通 build-196 已发布",
+      "url": "https://github.com/beibianyang886/pickup-codes/releases/tag/build-196"
+    }
+  ],
+  "subtitle": "驿站取件码，一眼看清",
+  "tintColor": "3A6EA5",
+  "website": "https://github.com/beibianyang886/pickup-codes"
+}

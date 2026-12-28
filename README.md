@@ -86,6 +86,16 @@ sh Tests/run.sh
 
 - 免费 Apple ID 签名 7 天过期且 extension/App Group 易失效；开发者证书签名有效期一年。
 
+## AltStore/SideStore 加源
+
+在 AltStore 或 SideStore 里添加下面的源地址，即可收到取件通的新版本更新（当前正式版 build-196，最低 iOS 16）：
+
+```
+https://raw.githubusercontent.com/beibianyang886/pickup-codes/main/altstore-source.json
+```
+
+注意：SideStore/AltStore 用个人 Apple ID 重签时，可能保不住 App Group（`group.32d6c0f6743372d6.1`），桌面小组件、灵动岛和快捷指令「导入取件码」动作可能受影响；此方式未经实机验证。LiveContainer（LC 容器）用户加源不受益，容器内 App 不是系统注册的独立 App，仍请用复制短信识别或截图导入。免费 Apple ID 签名 7 天到期需续签，数据保留。
+
 ## 限制
 
 - 取件码靠复制短信自动识别、快捷指令自动化或手动添加收集，App 不登录各平台账号、不自动同步订单；iOS 不允许 App 直接读短信收件箱。

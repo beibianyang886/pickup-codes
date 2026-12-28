@@ -1047,13 +1047,21 @@ struct PickupCodeRow: View {
     @ViewBuilder
     private var lockerTag: some View {
         if !item.locker.isEmpty {
-            Label(item.locker, systemImage: "archivebox.fill")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(AppPalette.accent)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(AppPalette.badge, in: Capsule())
-                .fixedSize()
+            // 不用 Label：ViewThatFits 里 Label 标题会被压没只剩图标且
+            // 胶囊底被拉成大圆（build-202 实机），改显式 HStack。
+            HStack(spacing: 3) {
+                Image(systemName: "archivebox.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                Text(item.locker)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(AppPalette.accent)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(AppPalette.badge, in: Capsule())
+            .fixedSize()
+            .layoutPriority(1)
         }
     }
 

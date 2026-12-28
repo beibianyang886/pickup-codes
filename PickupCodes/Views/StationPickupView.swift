@@ -69,12 +69,18 @@ struct StationPickupView: View {
                                         .privacySensitive()
                                         .accessibilityLabel("取件码 " + item.code.map { String($0) }.joined(separator: " "))
                                     if !item.locker.isEmpty {
-                                        Label(item.locker, systemImage: "archivebox.fill")
-                                            .font(.title3.weight(.semibold))
-                                            .foregroundStyle(AppPalette.accent)
-                                            .padding(.horizontal, 14)
-                                            .padding(.vertical, 6)
-                                            .background(AppPalette.badge, in: Capsule())
+                                        HStack(spacing: 5) {
+                                            Image(systemName: "archivebox.fill")
+                                                .font(.system(size: 15, weight: .semibold))
+                                            Text(item.locker)
+                                                .font(.title3.weight(.semibold))
+                                                .lineLimit(1)
+                                        }
+                                        .foregroundStyle(AppPalette.accent)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 6)
+                                        .background(AppPalette.badge, in: Capsule())
+                                        .fixedSize()
                                     }
                                     Text([item.carrier, item.platformRaw, item.note].filter { !$0.isEmpty }
                                         .joined(separator: " · "))

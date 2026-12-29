@@ -18,8 +18,9 @@ struct UpdateInfo: Identifiable {
     let notes: String
     /// Release 页地址（下载入口）
     let releaseURL: URL
-    /// Release 正文里写的夸克网盘分享链接（没有则 nil，弹窗不显示该按钮）
-    let quarkURL: URL?
+    /// 夸克网盘分享链接：优先 Release 正文里的最新链接，
+    /// 正文没有时用内置兜底链接，弹窗始终显示夸克下载选项
+    let quarkURL: URL
     /// 发布时间（原始 ISO8601 字符串），可能为空
     let publishedAt: String?
 
@@ -42,6 +43,10 @@ enum UpdateChecker {
     static let repoURL = URL(string: "https://github.com/beibianyang886/pickup-codes")!
     static let releasesURL = URL(string: "https://github.com/beibianyang886/pickup-codes/releases/latest")!
     private static let apiURL = URL(string: "https://api.github.com/repos/beibianyang886/pickup-codes/releases/latest")!
+    /// 内置夸克兜底链接（build-206 正式版分享，永久无提取码）。
+    /// Release 正文写了「夸克下载：」行时优先用正文链接，每版同步夸克后自动跟随；
+    /// 正文没有时用此兜底，弹窗仍提供夸克下载选项。
+    static let fallbackQuarkURL = URL(string: "https://pan.quark.cn/s/8ae6fe84b4b3")!
 
     /// 「稍后更新」暂缓：记录暂缓的 build 号与时间，24 小时内不再弹；
     /// 出现更新的 build 时立即再弹。
@@ -131,7 +136,7 @@ enum UpdateChecker {
                 title: title,
                 notes: cleanNotes(body),
                 releaseURL: htmlURL,
-                quarkURL: quarkURL(in: body),
+                quarkURL: quarkURL(in: body) ?? fallbackQuarkURL,
                 publishedAt: json["published_at"] as? String
             ))
         } catch {
@@ -215,16 +220,14 @@ struct UpdatePromptView: View {
                 }
                 .glassButton(prominent: true)
 
-                if let quarkURL = info.quarkURL {
-                    Button {
-                        openURL(quarkURL)
-                        dismiss()
-                    } label: {
-                        Label("夸克网盘下载", systemImage: "cloud")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .glassButton()
+                Button {
+                    openURL(info.quarkURL)
+                    dismiss()
+                } label: {
+                    Label("夸克网盘下载", systemImage: "cloud")
+                        .frame(maxWidth: .infinity)
                 }
+                .glassButton()
 
                 Button("稍后更新") { dismiss() }
                     .font(.subheadline.weight(.medium))

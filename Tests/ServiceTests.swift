@@ -82,9 +82,15 @@ struct ServiceTests {
         }
         let quarkPayload = Data(###"{"tag_name":"build-180","body":"更新内容\n夸克下载：https://pan.quark.cn/s/abc123XYZ"}"###.utf8)
         if case .updateAvailable(let info) = UpdateChecker.result(data: quarkPayload, status: 200, installed: 179) {
-            check(info.quarkURL?.absoluteString == "https://pan.quark.cn/s/abc123XYZ"
+            check(info.quarkURL.absoluteString == "https://pan.quark.cn/s/abc123XYZ"
                   && !info.notes.contains("pan.quark.cn"), "夸克链接提取且不进更新说明")
         } else { preconditionFailure("夸克新版") }
+        let noQuarkPayload = Data(###"{"tag_name":"build-208","body":"更新内容，没有夸克行"}"###.utf8)
+        if case .updateAvailable(let info) = UpdateChecker.result(data: noQuarkPayload, status: 200, installed: 207) {
+            check(info.quarkURL == UpdateChecker.fallbackQuarkURL
+                  && info.quarkURL.absoluteString == "https://pan.quark.cn/s/8ae6fe84b4b3",
+                  "正文无夸克链接时用内置兜底")
+        } else { preconditionFailure("夸克兜底新版") }
         let now = Date(timeIntervalSince1970: 1_000_000)
         check(!UpdateChecker.shouldPrompt(build: 180, snoozedBuild: 180,
                                           snoozedAt: now.timeIntervalSince1970 - 3600, now: now),

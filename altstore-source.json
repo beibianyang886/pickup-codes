@@ -17,12 +17,12 @@
       "tintColor": "3A6EA5",
       "versions": [
         {
-          "buildVersion": "206",
-          "date": "2026-12-29T12:23:45+08:00",
-          "downloadURL": "https://github.com/beibianyang886/pickup-codes/releases/download/build-206/PickupCodes-unsigned.ipa",
-          "localizedDescription": "v1.1.0：柜号识别显示（含室内/室外柜，同码不同柜保留两件，旧记录自动回填）、极兔等凭码取货短信识别、iOS 16/17 快捷指令教程分支、列表长按直达多选、驿站开关门提醒、身份码常驻大图与一键跳转平台刷新、同一驿站多件合卡划掉。",
+          "buildVersion": "208",
+          "date": "2026-12-29T17:16:18+08:00",
+          "downloadURL": "https://github.com/beibianyang886/pickup-codes/releases/download/build-208/PickupCodes-unsigned.ipa",
+          "localizedDescription": "v1.1.0：柜号识别显示（含室内/室外柜，同码不同柜保留两件，旧记录自动回填）、极兔等凭码取货短信识别、iOS 16/17 快捷指令教程分支、列表长按直达多选、驿站开关门提醒、同一驿站多件合卡划掉；移除身份码常驻大图（平台身份码自动刷新，点图标去平台看实时身份码）；修复同码跨平台合并、免费保管截止时间、AI 脱敏等审计问题；软件内更新弹窗始终提供夸克网盘下载选项。",
           "minOSVersion": "16.0",
-          "size": 2977076,
+          "size": 2929814,
           "version": "1.1.0"
         }
       ]
@@ -37,12 +37,12 @@
   "news": [
     {
       "appID": "com.chris.pickupcodes",
-      "date": "2026-12-29T12:23:45+08:00",
-      "identifier": "release-v1.1.0-build-206",
+      "date": "2026-12-29T17:16:18+08:00",
+      "identifier": "release-v1.1.0-build-208",
       "notify": true,
       "tintColor": "3A6EA5",
-      "title": "取件通 v1.1.0（build-206）已发布",
-      "url": "https://github.com/beibianyang886/pickup-codes/releases/tag/build-206"
+      "title": "取件通 v1.1.0（build-208）已发布",
+      "url": "https://github.com/beibianyang886/pickup-codes/releases/tag/build-208"
     }
   ],
   "subtitle": "驿站取件码，一眼看清",

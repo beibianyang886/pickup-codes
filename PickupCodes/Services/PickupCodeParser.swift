@@ -75,7 +75,7 @@ enum PickupCodeParser {
     /// 上下文关键词：裸格式（货架号式 8-2-3456、引号数字）必须有上下文才认，
     /// 避免把验证码/会议号误报成取件码。
     private static let contextKeywords = [
-        "取件", "提货", "自提", "驿站", "快递柜", "丰巢",
+        "取件", "取货", "提货", "自提", "驿站", "快递柜", "丰巢",
         "包裹", "快递", "出库", "货架", "代收", "开柜"
     ]
 
@@ -733,9 +733,9 @@ enum PickupCodeParser {
         // 口语「码是663210」（物业办公室了，码是…）；验证码是…由 excludesCode 拦截
         "(?:^|[，。,；;\\s])码[是为][：:\\s]*([\(alphanumerics)][-－−‐‑–—\(alphanumerics)]{3,15})(?![-－−‐‑–—\(alphanumerics)])",
         // 凭5-2-7788取件 / 凭取件码123456取件
-        "凭(?:取件码|取件密码|密码|码)?\\s*\(openQuote)\\s*([\(alphanumerics)][-－−‐‑–—\(alphanumerics)]{3,15})\(closeQuote)\\s*(?:取件|提货|开柜|来拿|领取|取走|到|至|前往)",
+        "凭(?:取件码|取件密码|密码|码)?\\s*\(openQuote)\\s*([\(alphanumerics)][-－−‐‑–—\(alphanumerics)]{3,15})\(closeQuote)\\s*(?:取件|取货|提货|开柜|来拿|领取|取走|到|至|前往)",
         // 凭码/输入/扫码 123456 取件
-        "(?:凭码|输入|扫码)\\s*([\(digits)][-－−‐‑–—\(digits)]{3,11})\\s*(?:取件|开柜|提货)",
+        "(?:凭码|输入|扫码)\\s*([\(digits)][-－−‐‑–—\(digits)]{3,11})\\s*(?:取件|取货|开柜|提货)",
         // 复合区域码：取件码大件区-12 / 提货码冷链-05 / 自提码灯条A-15
         "(?:取件码|提货码|自提码|取货码|货架码|货位号)(?:为|是)?[：:\\s]*((?:大件区|冷链区|冷藏区|冷冻区|常温区|生鲜区|冷链|生鲜|灯条)[-－]?[\(letters)]?[-－]?[\(digits)]{1,4})"
     ].map { try! NSRegularExpression(pattern: $0) }
@@ -886,6 +886,10 @@ enum PickupCodeParser {
         pattern: #"(?:已到达|到达|已到|已放入|放入|已存入|存入|已存放至|存放至|已存放于|存放于|已放至|放至|寄存至|寄存于|寄存在|投递至|送至|送达|请到|请前往|前往|到|在)[【「]([^】」\n]{1,28}(?:驿站|柜|店|自提点|代收点|服务站|快递超市|兔喜生活))[】」]"#)
     private static let branchPattern = try! NSRegularExpression(
         pattern: "(?:已到达|已到|送至|请到|放入|前往)【?([^，。,；;：:【】\\s]{1,20}(?:分店|门店|店))】?(?=[，。,；;\\s]|$)")
+    /// 「包裹已到创业中等学院，凭28-6-2003取货」：地点无驿站后缀，
+    /// 学校/小区/社区等到站地点本身就是取件地点，作驿站名分组。
+    private static let placeDestinationPattern = try! NSRegularExpression(
+        pattern: "(?:已到达|已到|到达|已送至|送至|送达|请到|请前往|前往)([^，。,；;：:【】\\s]{2,20}?(?:中等学院|职业学院|学院|学校|大学|中学|小学|校区|小区|社区|公寓|宿舍楼|宿舍|园区|广场|大厦|医院|村委会|村))(?=[，。,；;\\s]|凭|取件|取货|$)")
     private static let stationPatterns: [NSRegularExpression] = {
         let keywords = stationKeywords.joined(separator: "|")
         let patterns: [String] = [
@@ -1023,6 +1027,10 @@ enum PickupCodeParser {
         // 同一品牌有多家门店，正文的明确地址优先于通用品牌抬头。
         if let destination = firstMatch(pattern: stationPatterns[0], in: text) {
             let name = cleanStation(destination)
+            if usableStation(name) { return name }
+        }
+        if let place = firstMatch(pattern: placeDestinationPattern, in: text) {
+            let name = cleanStation(place)
             if usableStation(name) { return name }
         }
         if let branch = firstMatch(pattern: branchPattern, in: text) {

@@ -188,7 +188,10 @@ enum PickupCodeParserTests {
         let urgedFirst = PickupCodeParser.parseAll("滞留提醒取件码5-3-9021免费保管至明天18:00\n您的包裹已到南门菜鸟驿站，取件码5-3-9021")
         check("催取在前合并无滞留站名", urgedFirst.count == 1 && urgedFirst.first?.station == "南门菜鸟驿站" && urgedFirst.first?.freeUntil != nil)
         check("请于明晚前截止", PickupCodeParser.parse("包裹已到西门驿站，取件码K-3-2741，请于明晚8点半前取件")?.freeUntil != nil)
-        check("退回日期截止", PickupCodeParser.parse("包裹已到西门驿站，取件码K-3-2741，12月27日前未取将退回")?.freeUntil != nil)
+        let returnDay = Calendar.current.date(byAdding: .day, value: 2, to: Date())!
+        let returnParts = Calendar.current.dateComponents([.month, .day], from: returnDay)
+        check("退回日期截止", PickupCodeParser.parse(
+            "包裹已到西门驿站，取件码K-3-2741，\(returnParts.month!)月\(returnParts.day!)日前未取将退回")?.freeUntil != nil)
         check("48小时后收费截止", PickupCodeParser.parse("包裹已放入丰巢快递柜，取件码882310，48小时后开始收费")?.freeUntil != nil)
         check("免费保管相对时长不猜", PickupCodeParser.parse("包裹已放入丰巢快递柜，取件码882310，免费保管24小时")?.freeUntil == nil)
         check("丰巢柜归一", PickupCodeParser.parse("您的包裹已放入丰巢柜，取件码882310")?.station == "丰巢快递柜")
@@ -267,6 +270,38 @@ enum PickupCodeParserTests {
         check("一边无柜号不判不同包裹",
               !ParsedPickup(code: "123456", station: "东门", locker: "1号柜")
                   .differentParcel(carrier: "", note: "", locker: ""))
+        // 极兔「凭X取货」模板（2026-12-29 Chris 实测）：无取件码标签、
+        // 地点无驿站后缀、品牌头【极兔速递】，码与地点都要认出。
+        let jitu = PickupCodeParser.parse("【极兔速递】包裹已到创业中等学院，凭28-6-2003取货")
+        check("极兔凭码取货", jitu?.code == "28-6-2003" && jitu?.station == "创业中等学院"
+              && jitu?.carrier == "极兔")
+        check("凭X取货无上下文", PickupCodeParser.parse("凭28-6-2003取货")?.code == "28-6-2003")
+        check("凭码X取货", PickupCodeParser.parse("包裹已到阳光小区，凭码5-3-9021取货")?.station == "阳光小区")
+        check("凭取件码X取货", PickupCodeParser.parse("包裹已到创业中等学院，凭取件码28-6-2003取货")?.code == "28-6-2003")
+        for (text, station) in [
+            ("【中通快递】包裹已到阳光小区，凭5-3-9021取货", "阳光小区"),
+            ("【圆通速递】包裹已到幸福社区，凭8-2-3310取货", "幸福社区"),
+            ("【韵达快递】包裹已到城南中学，凭3-1-7788取货", "城南中学"),
+            ("【申通快递】包裹已到青年公寓，凭6-4-1209取货", "青年公寓"),
+            ("【顺丰速运】包裹已到科技园区，凭2-5-6641取货", "科技园区"),
+            ("【京东快递】包裹已到市第一医院，凭7-3-2210取货", "市第一医院"),
+            ("包裹已到阳光小区菜鸟驿站，凭5-3-9021取货", "阳光小区菜鸟驿站")
+        ] {
+            let parsed = PickupCodeParser.parse(text)
+            check("品牌头已到地点凭码取货 \(text)", parsed?.station == station && !(parsed?.code.isEmpty ?? true))
+        }
+        // 防误伤：日期/电话/运单号/在途/营销不导入
+        check("日期不误报", PickupCodeParser.parseAll("会议定于2026-12-29举行，请凭通知取货").isEmpty)
+        check("电话不误报", PickupCodeParser.parseAll("【极兔速递】客服电话13812345678，包裹问题请咨询").isEmpty)
+        check("运单号不误报", PickupCodeParser.parseAll("【极兔速递】运单号JT1234567890123已揽收").isEmpty)
+        check("在途不误报", PickupCodeParser.parseAll("【极兔速递】您的包裹正在派送中，预计今天送达").isEmpty)
+        CustomRules.blocklist = ["抽奖"]
+        check("营销不误报", PickupCodeParser.parseAll(
+            "【极兔速递】抽奖活动开启，凭28-6-2003取货赢好礼", rules: CustomRules()).isEmpty)
+        check("极兔正规短信营销尾巴不误杀", PickupCodeParser.parseAll(
+            "【极兔速递】包裹已到创业中等学院，凭28-6-2003取货，抽奖赢好礼",
+            rules: CustomRules()).first?.code == "28-6-2003")
+        CustomRules.blocklist = []
         print("\(checks - failures)/\(checks) 项检查通过")
         if failures > 0 { exit(1) }
     }

@@ -285,7 +285,7 @@ enum AIParser {
 
     /// 只对像取件短信的文本调 AI，避免验证码/营销短信白白调用与误报。
     static func looksLikePickupText(_ text: String, rules: CustomRules = CustomRules()) -> Bool {
-        let context = ["取件", "提货", "自提", "驿站", "快递柜", "丰巢", "包裹", "快递", "出库", "货架", "代收", "开柜"]
+        let context = ["取件", "取货", "提货", "自提", "驿站", "快递柜", "丰巢", "包裹", "快递", "出库", "货架", "代收", "开柜"]
         // 无法安全打码、尚在运输或用户主动屏蔽的片段不送模型。
         let compact = text.folding(options: .widthInsensitive, locale: nil).filter { !$0.isWhitespace }
         guard !rules.blocks(text), !rules.blocks(compact),

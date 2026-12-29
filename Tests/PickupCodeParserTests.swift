@@ -253,6 +253,39 @@ enum PickupCodeParserTests {
         }
         check("柜台不是柜号", PickupCodeParser.parse("您的包裹已到东门菜鸟驿站1号柜台，取件码123456")?.locker == "")
         check("号楼不是柜号", PickupCodeParser.parse("您的包裹已到幸福路3号楼菜鸟驿站，取件码123456")?.locker == "")
+        // 室内/室外柜号（2026-12-29 用户弹土反馈）：显示带室内外区分，
+        // 地址前缀不吞进柜号，驿站名剥掉柜号段保留品牌。
+        let indoor = PickupCodeParser.parse("【兔喜生活】请凭321704至春天大道2号室内兔喜快递柜取件，免费存48小时，超时收0.50元")
+        check("2号室内兔喜快递柜", indoor?.code == "321704" && indoor?.locker == "2号室内柜"
+              && indoor?.station == "春天大道兔喜快递柜")
+        for (text, locker) in [
+            ("请凭111111至春天大道2号室内快递柜取件", "2号室内柜"),
+            ("请凭111111至3号室外快递柜取件", "3号室外柜"),
+            ("请凭111111至室内2号柜取件", "2号室内柜"),
+            ("请凭111111至室外1号自助柜取件", "1号室外柜"),
+            ("请凭111111至2号室内柜取件", "2号室内柜"),
+            ("请凭111111至阳光小区二号室内柜取件", "2号室内柜"),
+            ("请凭111111至室内柜号2取件", "2号室内柜"),
+            ("请凭111111至室外快递柜2号取件", "2号室外柜")
+        ] {
+            check("室内外柜号 \(text)", PickupCodeParser.parse(text)?.locker == locker)
+        }
+        check("小区室内柜驿站", PickupCodeParser.parse("请凭111111至阳光小区二号室内柜取件")?.station == "阳光小区")
+        // 防误伤：号楼/号门/门牌号不是柜号
+        for text in [
+            "请凭111111至春天大道2号楼取件",
+            "请凭111111至春天大道2号门取件",
+            "请凭111111至春天大道2号楼室内快递柜取件",
+            "请凭111111至春天大道2号，室内快递柜取件"
+        ] {
+            check("门牌不是柜号 \(text)", PickupCodeParser.parse(text)?.locker == "")
+        }
+        // 同码同站室内2号与室外2号是两件，不合并
+        let indoorOutdoor = PickupCodeParser.parseAll(
+            "兔喜生活：请凭321704至春天大道2号室内兔喜快递柜取件\n兔喜生活：请凭321704至春天大道2号室外兔喜快递柜取件")
+        check("同码室内外保留两件", indoorOutdoor.count == 2
+              && indoorOutdoor.map(\.locker) == ["2号室内柜", "2号室外柜"]
+              && Set(indoorOutdoor.map(\.station)).count == 1)
         // 同码同站不同柜保留两件，同柜仍去重，一边无柜号合并并补柜号
         let twoLockers = PickupCodeParser.parseAll(
             "您的包裹已存入东门丰巢快递柜1号柜，取件码123456。您的包裹已存入东门丰巢快递柜2号柜，取件码123456。")

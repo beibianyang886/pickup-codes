@@ -249,6 +249,12 @@ enum PickupRecordsTests {
         check("柜号归一缺失", LockerLabel.normalized(nil) == "" && LockerLabel.normalized("") == "")
         check("柜号归一垃圾丢弃", LockerLabel.normalized("东门柜") == "")
         check("柜台不提取柜号", LockerLabel.extract(from: "请到1号柜台取件") == "")
+        check("柜号归一室内", LockerLabel.normalized("2号室内柜") == "2号室内柜"
+              && LockerLabel.normalized("室内2号") == "2号室内柜"
+              && LockerLabel.normalized("二号室外柜") == "2号室外柜")
+        check("旧记录回填室内柜号",
+              PickupCode(code: "321704", rawText: "请凭321704至春天大道2号室内兔喜快递柜取件")
+                  .backfilledLocker().locker == "2号室内柜")
         print("\(checks) 项列表、提醒、实时活动与备份检查通过")
     }
 }

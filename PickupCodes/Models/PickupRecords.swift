@@ -90,16 +90,28 @@ struct PickupCode: Codable, Identifiable, Equatable, Hashable {
 
 /// 自助取件柜柜号提取与归一：统一存成「1号柜」形式（格/机保留原字，
 /// 自助柜/快递柜等长后缀收成「柜」，中文数字转阿拉伯数字）。
+/// 带室内/室外区分的存成「2号室内柜」，同码室内外是两件不合并。
 /// 放记录层而非解析器：Store 加载回填旧记录时不依赖解析器，
 /// 解析器与 AI 结果归一共用同一套口径。
 enum LockerLabel {
     private static let number = #"[0-9]{1,2}|[一二两三四五六七八九十]{1,3}|[A-Za-z]"#
-    private static let suffix = #"自助取件柜|自助柜|快递柜|智能柜|自提柜|包裹柜|取件柜|柜|格|机"#
-    /// 三种写法：柜号3 / 柜号：3号格、2号自助柜 / 四号柜 / 6号格、
-    /// 快递柜2号。柜台（服务柜台）、号楼/号门/号店不是柜号，排除。
+    private static let suffix = #"自助取件柜|智能快递柜|自助快递柜|自助柜|快递柜|智能柜|自提柜|包裹柜|取件柜|柜|格|机"#
+    /// 室内/室外与柜后缀之间的品牌词（2号室内兔喜快递柜）；只认已知品牌，
+    /// 防「2号室内有快递柜」这类句子被误认成柜号。
+    private static let brand = #"(?:兔喜生活|兔喜|丰巢|菜鸟|京东|妈妈|多多|小兵|快宝|邻里|溪鸟|康泰|格格|近邻宝|速递易|收件宝|递易|喵站|熊猫快收)?"#
+    /// 写法：室内柜号2、柜号3 / 柜号：3号格、
+    /// 2号室内兔喜快递柜 / 3号室外快递柜 / 2号室内柜、
+    /// 室内2号柜 / 室外1号自助柜、2号自助柜 / 四号柜 / 6号格、
+    /// 室内快递柜2号、快递柜2号。
+    /// 柜台（服务柜台）、号楼/号门/号店/门牌号不是柜号，排除：
+    /// 「春天大道2号楼室内快递柜」「春天大道2号，室内快递柜」都不认。
     private static let patterns: [NSRegularExpression] = [
+        #"(室内|室外)\s*(柜|格|机)\s*号\s*[为是：:]?\s*("# + number + #")\s*号?\s*("# + suffix + #")?(?![0-9A-Za-z])"#,
         #"(柜|格|机)\s*号\s*[为是：:]?\s*("# + number + #")\s*号?\s*("# + suffix + #")?(?![0-9A-Za-z])"#,
+        #"(?<![0-9A-Za-z])("# + number + #")\s*号\s*(室内|室外)\s*"# + brand + #"\s*("# + suffix + #")(?!台)"#,
+        #"(室内|室外)\s*(?<![0-9A-Za-z])("# + number + #")\s*号\s*"# + brand + #"\s*("# + suffix + #")(?!台)"#,
         #"(?<![0-9A-Za-z])("# + number + #")\s*号\s*("# + suffix + #")(?!台)"#,
+        #"(室内|室外)\s*"# + brand + #"\s*(?:自助取件柜|自助柜|快递柜|智能柜|自提柜|包裹柜|取件柜)\s*("# + number + #")\s*号(?![0-9楼门店])"#,
         #"(?:自助取件柜|自助柜|快递柜|智能柜|自提柜|包裹柜|取件柜)\s*("# + number + #")\s*号(?![0-9楼门店])"#
     ].map { try! NSRegularExpression(pattern: $0) }
 
@@ -118,10 +130,18 @@ enum LockerLabel {
                 }
                 let label: String?
                 switch order {
-                case 0: // 柜号3：后缀缺省用标签字（柜号→柜、格号→格）
+                case 0: // 室内柜号2：后缀缺省用标签字
+                    label = group(3).flatMap { value(group(2), $0, group(4), location: group(1)) }
+                case 1: // 柜号3：后缀缺省用标签字（柜号→柜、格号→格）
                     label = group(2).flatMap { value(group(1), $0, group(3)) }
-                case 1:
+                case 2: // 2号室内兔喜快递柜
+                    label = group(1).flatMap { value(nil, $0, group(3), location: group(2)) }
+                case 3: // 室内2号柜
+                    label = group(2).flatMap { value(nil, $0, group(3), location: group(1)) }
+                case 4: // 2号自助柜
                     label = group(1).flatMap { value(nil, $0, group(2)) }
+                case 5: // 室内快递柜2号：后缀恒为柜
+                    label = group(2).flatMap { value("柜", $0, nil, location: group(1)) }
                 default: // 快递柜2号：后缀恒为柜
                     label = group(1).flatMap { value("柜", $0, nil) }
                 }
@@ -134,13 +154,27 @@ enum LockerLabel {
     }
 
     /// AI 返回的 locker 字段归一：容忍「柜号1」「一号柜」「2号自助柜」
-    /// 与裸数字/字母「1」「A」；认不出的形态丢弃为空串，不整条失败。
+    /// 「2号室内柜」「室内2号」与裸数字/字母「1」「A」；
+    /// 认不出的形态丢弃为空串，不整条失败。
     static func normalized(_ raw: String?) -> String {
         let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             .folding(options: .widthInsensitive, locale: nil)
         guard !trimmed.isEmpty else { return "" }
         let extracted = extract(from: trimmed)
         if !extracted.isEmpty { return extracted }
+        // AI 可能只回「2号室内」「室内2号」，缺柜字也认。
+        let bare = try! NSRegularExpression(
+            pattern: #"^(室内|室外)?\s*("# + number + #")\s*号\s*(室内|室外)?$"#)
+        if let match = bare.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)) {
+            func group(_ index: Int) -> String? {
+                guard let range = Range(match.range(at: index), in: trimmed) else { return nil }
+                return String(trimmed[range])
+            }
+            if let location = group(1) ?? group(3), let rawNumber = group(2),
+               let label = value("柜", rawNumber, nil, location: location) {
+                return label
+            }
+        }
         if let label = value("柜", trimmed, nil) { return label }
         if trimmed.count == 2, trimmed.hasSuffix("柜"),
            let label = value("柜", String(trimmed.dropLast()), nil) { return label }
@@ -148,7 +182,9 @@ enum LockerLabel {
     }
 
     /// 数字（阿拉伯/中文/字母）+ 后缀拼成规范柜号；数字形态不合法返回 nil。
-    private static func value(_ label: String?, _ rawNumber: String, _ rawSuffix: String?) -> String? {
+    /// location 为室内/室外时拼成「2号室内柜」。
+    private static func value(_ label: String?, _ rawNumber: String, _ rawSuffix: String?,
+                              location: String? = nil) -> String? {
         guard let number = converted(rawNumber) else { return nil }
         let suffix: String
         switch rawSuffix {
@@ -157,7 +193,7 @@ enum LockerLabel {
         case nil: suffix = (label == "格" || label == "机") ? label! : "柜"
         default: suffix = "柜"
         }
-        return "\(number)号\(suffix)"
+        return "\(number)号\(location ?? "")\(suffix)"
     }
 
     private static func converted(_ raw: String) -> String? {

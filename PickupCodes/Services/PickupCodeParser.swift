@@ -889,7 +889,7 @@ enum PickupCodeParser {
     /// 「包裹已到创业中等学院，凭28-6-2003取货」：地点无驿站后缀，
     /// 学校/小区/社区等到站地点本身就是取件地点，作驿站名分组。
     private static let placeDestinationPattern = try! NSRegularExpression(
-        pattern: "(?:已到达|已到|到达|已送至|送至|送达|请到|请前往|前往)([^，。,；;：:【】\\s]{2,20}?(?:中等学院|职业学院|学院|学校|大学|中学|小学|校区|小区|社区|公寓|宿舍楼|宿舍|园区|广场|大厦|医院|村委会|村))(?=[，。,；;\\s]|凭|取件|取货|$)")
+        pattern: "(?:已到达|已到|到达|已送至|送至|送达|请到|请前往|前往|请至|至|到)([^，。,；;：:【】\\s]{2,20}?(?:中等学院|职业学院|学院|学校|大学|中学|小学|校区|小区|社区|公寓|宿舍楼|宿舍|园区|广场|大厦|医院|村委会|村))(?=[，。,；;\\s]|凭|取件|取货|室内|室外|[0-9一二两三四五六七八九十]{1,3}号|$)")
     private static let stationPatterns: [NSRegularExpression] = {
         let keywords = stationKeywords.joined(separator: "|")
         let patterns: [String] = [
@@ -954,6 +954,40 @@ enum PickupCodeParser {
                 if tail.count >= 2 { station = tail }
                 break
             }
+        }
+        // 柜号段不是驿站名，柜号另存 locker 标签；品牌保留好与无柜号短信同组：
+        // 「春天大道2号室内兔喜快递柜」→「春天大道兔喜快递柜」，
+        // 「东门丰巢快递柜1号柜」→「东门丰巢快递柜」，
+        // 「阳光小区2号室内柜」→「阳光小区」。
+        // 门牌「幸福路2号菜鸟驿站」号后不是柜后缀，不剥。
+        let brandWords = "兔喜生活|兔喜|丰巢|菜鸟|京东|妈妈|多多|小兵|快宝|邻里|溪鸟|康泰|格格|近邻宝|速递易|收件宝|递易|喵站|熊猫快收"
+        let suffixWords = "自助取件柜|智能快递柜|自助快递柜|自助柜|快递柜|智能柜|自提柜|包裹柜|取件柜|柜|格|机"
+        let lockerSegments = [
+            // 2号室内兔喜快递柜 / 1号柜（组1=室内外 组2=品牌 组3=后缀）
+            "(?:[0-9]{1,2}|[一二两三四五六七八九十]{1,3})号(室内|室外)?(\(brandWords))?(\(suffixWords))$",
+            // 室内2号柜（组1=室内外 组2=品牌 组3=后缀）
+            "(室内|室外)(?:[0-9]{1,2}|[一二两三四五六七八九十]{1,3})号(\(brandWords))?(\(suffixWords))$"
+        ]
+        for source in lockerSegments {
+            let pattern = try! NSRegularExpression(pattern: source)
+            guard let match = pattern.firstMatch(
+                    in: station, range: NSRange(station.startIndex..., in: station)),
+                  let whole = Range(match.range, in: station) else { continue }
+            func group(_ index: Int) -> String? {
+                guard let range = Range(match.range(at: index), in: station) else { return nil }
+                return String(station[range])
+            }
+            let location = group(1), brand = group(2), suffix = group(3) ?? "柜"
+            let replacement: String
+            if let brand {
+                replacement = brand + (suffix == "格" || suffix == "机" ? suffix : "快递柜")
+            } else if location != nil, suffix.count > 1 {
+                replacement = suffix
+            } else {
+                replacement = ""
+            }
+            station.replaceSubrange(whole, with: replacement)
+            break
         }
         return station.trimmingCharacters(in: .whitespacesAndNewlines)
     }

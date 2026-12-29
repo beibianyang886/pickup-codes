@@ -88,7 +88,7 @@ sh Tests/run.sh
 
 ## AltStore/SideStore 加源
 
-在 AltStore 或 SideStore 里添加下面的源地址，即可收到取件通的新版本更新（当前正式版 v1.1.0（build-204），最低 iOS 16）：
+在 AltStore 或 SideStore 里添加下面的源地址，即可收到取件通的新版本更新（当前正式版 v1.1.0（build-206），最低 iOS 16）：
 
 ```
 https://raw.githubusercontent.com/beibianyang886/pickup-codes/main/altstore-source.json

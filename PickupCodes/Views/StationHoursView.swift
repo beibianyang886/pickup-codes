@@ -13,13 +13,22 @@ struct StationHoursView: View {
         let key: String
         let name: String
         let pendingCount: Int
+        // 改别名前按原站名存的营业时间键，查表回退用。
+        var originalKeys: [String] = []
         var id: String { key }
+    }
+
+    private func hours(for row: Row) -> StationHours? {
+        StationClosingReminder.hours(key: row.key, originalKeys: row.originalKeys, in: table)
     }
 
     private var rows: [Row] {
         let pending = StationClosingReminder.pendingStations(store.codes, aliases: store.aliases)
-        var result = pending.map { Row(key: $0.key, name: $0.name, pendingCount: $0.count) }
-        let pendingKeys = Set(pending.map(\.key))
+        var result = pending.map {
+            Row(key: $0.key, name: $0.name, pendingCount: $0.count, originalKeys: $0.originalKeys)
+        }
+        // 原站名键的设置已归入别名行，不再单独列一行孤儿设置。
+        let pendingKeys = Set(pending.flatMap { [$0.key] + $0.originalKeys })
         // 已设置但当前无待取件的驿站也列出，方便改时间或删除。
         for (key, hours) in table where !pendingKeys.contains(key) {
             result.append(Row(key: key,
@@ -41,7 +50,8 @@ struct StationHoursView: View {
                 }
                 ForEach(rows) { row in
                     NavigationLink {
-                        StationHoursEditorView(key: row.key, name: row.name)
+                        StationHoursEditorView(key: row.key, name: row.name,
+                                               originalKeys: row.originalKeys)
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
@@ -51,7 +61,7 @@ struct StationHoursView: View {
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            if let hours = table[row.key] {
+                            if let hours = hours(for: row) {
                                 Text("\(hours.closeText) 关门")
                                     .foregroundStyle(.secondary)
                                     .monospacedDigit()
@@ -66,6 +76,9 @@ struct StationHoursView: View {
                     let current = rows
                     for index in offsets {
                         table.removeValue(forKey: current[index].key)
+                        for originalKey in current[index].originalKeys {
+                            table.removeValue(forKey: originalKey)
+                        }
                     }
                     saveAndSync()
                 }
@@ -83,7 +96,7 @@ struct StationHoursView: View {
     private func subtitle(for row: Row) -> String {
         var parts: [String] = []
         if row.pendingCount > 0 { parts.append("\(row.pendingCount) 件待取") }
-        if let hours = table[row.key] {
+        if let hours = hours(for: row) {
             if let open = hours.openMinute {
                 parts.append("\(StationHours.clockText(open)) 开门")
             }
@@ -104,6 +117,7 @@ private struct StationHoursEditorView: View {
     @Environment(\.dismiss) private var dismiss
     let key: String
     let name: String
+    var originalKeys: [String] = []
 
     @State private var enabled = false
     @State private var hasOpen = false
@@ -171,7 +185,8 @@ private struct StationHoursEditorView: View {
     private func loadOnce() {
         guard !loaded else { return }
         loaded = true
-        guard let hours = StationHoursSettings.load()[key] else { return }
+        guard let hours = StationClosingReminder.hours(
+            key: key, originalKeys: originalKeys, in: StationHoursSettings.load()) else { return }
         enabled = true
         hasOpen = hours.openMinute != nil
         openMinute = hours.openMinute ?? openMinute
@@ -183,6 +198,10 @@ private struct StationHoursEditorView: View {
     private func persist() {
         guard loaded else { return }
         var table = StationHoursSettings.load()
+        // 保存时统一写当前键并清掉原站名旧键，同站只留一份设置。
+        for originalKey in originalKeys where originalKey != key {
+            table.removeValue(forKey: originalKey)
+        }
         if enabled {
             table[key] = StationHours(name: name,
                                       openMinute: hasOpen ? openMinute : nil,

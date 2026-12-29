@@ -10,7 +10,8 @@ enum RecognitionFlowTests {
     static func main() async throws {
         let defaults = UserDefaults.standard
         let keys = ["customRules.rules", "customRules.blocklist", "ai.triggerLog",
-                    "privacy.saveSMS", "autoImport.importedFingerprints"]
+                    "privacy.saveSMS", "autoImport.importedFingerprints",
+                    "autoImport.recentMessageFingerprints"]
         let previous = keys.map { defaults.object(forKey: $0) }
         defer { for (key, value) in zip(keys, previous) { defaults.set(value, forKey: key) } }
         defaults.set(true, forKey: "privacy.saveSMS")
@@ -408,6 +409,147 @@ enum RecognitionFlowTests {
               "核对页同码不同柜保留")
         check(AutoImport.plan([otherLocker, sameLockerItem], existing: lockerExisting).additions == [otherLocker],
               "入库计划只新增不同柜一件")
+        // build-206 审计修复回归
+        // 1 同码跨平台：调序、分批、后台都不吞件、不串截止时间
+        let jdEast = "【京东】包裹已到东门驿站，取件码456789"
+        let taobaoUrge = "【淘宝】取件码456789，包裹滞留，免费保管至明天18:00"
+        for batch in [jdEast + "\n" + taobaoUrge, taobaoUrge + "\n" + jdEast] {
+            let items = PickupCodeParser.parseAll(batch)
+            check(items.count == 2 && Set(items.map(\.platform)) == [.jd, .taobao]
+                  && items.first { $0.platform == .jd }?.freeUntil == nil
+                  && items.first { $0.platform == .taobao }?.freeUntil != nil,
+                  "跨平台同码调序保留两件 \(items.map(\.platform))")
+        }
+        let crossStore = PickupStore(support: root.appendingPathComponent("audit-cross"))
+        func receiveCross(_ text: String) async -> String {
+            await AutoImport.importInBackground(text: text, store: crossStore, providers: .init()) { _ in }
+        }
+        _ = await receiveCross("【京东】包裹已到，取件码456789")
+        _ = await receiveCross(taobaoUrge)
+        check(crossStore.codes.count == 2
+              && crossStore.codes.first { $0.platform == .jd }?.freeUntil == nil
+              && crossStore.codes.first { $0.platform == .jd }?.note == ""
+              && crossStore.codes.first { $0.platform == .taobao }?.freeUntil != nil,
+              "后台跨平台催取只更新淘宝")
+        let eastArrive = "【丰巢】包裹已存入东门丰巢快递柜，取件码123456。"
+        let westArrive = eastArrive.replacingOccurrences(of: "东门", with: "西门")
+        let noStationUrge = "包裹滞留，取件码123456，免费保管至明天18:00"
+        for batch in [eastArrive + "\n" + westArrive + "\n" + noStationUrge,
+                      westArrive + "\n" + eastArrive + "\n" + noStationUrge,
+                      noStationUrge + "\n" + eastArrive + "\n" + westArrive] {
+            let items = PickupCodeParser.parseAll(batch)
+            check(items.count == 3
+                  && items.filter { $0.note.contains("即将超时") }.count == 1
+                  && items.first { $0.note.contains("即将超时") }?.station == "",
+                  "无站催取不绑东西站 \(items.map(\.station))")
+        }
+        // 品牌泛称催取唯一候选时并入具体门店，不新开品牌站
+        let brandUrge = PickupCodeParser.parseAll(
+            eastArrive + "\n【丰巢】取件码123456，包裹滞留，免费保管至明天18:00")
+        check(brandUrge.count == 1 && brandUrge.first?.station == "东门丰巢快递柜"
+              && brandUrge.first?.freeUntil != nil, "丰巢催取并入具体门店")
+        // 2 关闭保存原文：已取重放靠本机指纹拦截，不同柜/隔天同码放行
+        defaults.set(false, forKey: "privacy.saveSMS")
+        defaults.removeObject(forKey: "autoImport.recentMessageFingerprints")
+        let replayStore = PickupStore(support: root.appendingPathComponent("audit-replay"))
+        func receiveReplay(_ text: String) async -> String {
+            await AutoImport.importInBackground(text: text, store: replayStore, providers: .init()) { _ in }
+        }
+        let tuXi = "【兔喜】包裹已到春天大道兔喜快递柜2号室内柜，取件码321704"
+        _ = await receiveReplay(tuXi)
+        check(replayStore.codes.count == 1 && replayStore.codes.first?.rawText == "",
+              "关闭原文入库无原文")
+        if let pickedID = replayStore.codes.first?.uuid {
+            replayStore.setPickedUp(id: pickedID, pickedUp: true)
+            _ = await replayStore.waitForWrites()
+        }
+        let replayMessage = await receiveReplay(tuXi)
+        check(replayMessage.contains("未重复")
+              && replayStore.codes.filter { !$0.isPickedUp }.isEmpty,
+              "关闭原文已取重放不新增 \(replayMessage)")
+        _ = await receiveReplay(tuXi.replacingOccurrences(of: "室内", with: "室外"))
+        check(replayStore.codes.filter { !$0.isPickedUp }.count == 1
+              && replayStore.codes.first { !$0.isPickedUp }?.locker == "2号室外柜",
+              "同码不同柜新件放行")
+        AutoImport.recordMessageFingerprint(text: "指纹过期样本",
+                                            now: Date().addingTimeInterval(-31 * 86400))
+        check(!AutoImport.recentMessageFingerprints()
+                .contains(AutoImport.fingerprint(of: "指纹过期样本")),
+              "短信指纹过期清除")
+        defaults.set(true, forKey: "privacy.saveSMS")
+        // 3 免费截止与可取/退回时间分层
+        check(LockerDeadline.detect("请于今天17点后取件，免费保管至明天18:00", now: noon, calendar: cal)
+              == cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 18)),
+              "17点后取件不覆盖免费截止")
+        check(LockerDeadline.detect("免费保管至12月21日18:00，12月24日前未取将退回", now: noon, calendar: cal)
+              == cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 18)),
+              "退回日不覆盖免费日")
+        check(LockerDeadline.detect("免费保管至12月21日18:00，48小时后开始收费", now: noon, calendar: cal)
+              == cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 18)),
+              "明确免费期优先于收费时长")
+        check(LockerDeadline.detect("免费保管至今晚12点", now: noon, calendar: cal)
+              == cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 0)),
+              "今晚12点是次日零点")
+        check(LockerDeadline.detect("免费保管至明天晚上12点", now: noon, calendar: cal)
+              == cal.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 0)),
+              "明晚12点是后天零点")
+        check(LockerDeadline.detect("免费保管至明日24:00", now: noon, calendar: cal)
+              == cal.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 0)),
+              "明日24点顺延零点")
+        check(LockerDeadline.detect("免费保管至明天凌晨1点", now: noon, calendar: cal)
+              == cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 1)),
+              "明天凌晨1点")
+        // 4 AI 脱敏：全角电话、连续空格验证码、幢单元室门牌、句中姓名
+        let redactedFullWidth = AIParser.redactingCredentials(
+            "【社区】包裹到南门，报暗号739201领取，联系电话１３８００１３８０００")
+        check(!redactedFullWidth.contains("13800138000") && redactedFullWidth.contains("739201"),
+              "全角电话遮挡 \(redactedFullWidth)")
+        check(!AIParser.redactingCredentials("验证码12 34  56，包裹已到").contains("56"),
+              "连续空格验证码整段遮")
+        let redactedAddress = AIParser.redactingCredentials(
+            "【社区】包裹到南门，报暗号739201领取，收件地址春天小区3幢2单元1201室")
+        check(!redactedAddress.contains("1201") && !redactedAddress.contains("3幢")
+              && redactedAddress.contains("739201"), "幢单元室门牌遮挡 \(redactedAddress)")
+        let redactedName = AIParser.redactingCredentials(
+            "【社区】包裹到南门，报暗号739201领取，收件人张三，地址幸福路8号3栋1201室")
+        check(!redactedName.contains("张三") && !redactedName.contains("1201")
+              && redactedName.contains("739201"), "句中收件人遮挡 \(redactedName)")
+        check(!AIParser.redactingCredentials("包裹已到，联系张先生领取").contains("张先生"),
+              "联系人称谓遮挡")
+        // 8 后续普通通知补柜号（唯一匹配补空字段，不要求催取词）
+        let supplementExisting = [PickupCode(code: "321704", station: "春天大道兔喜快递柜")]
+        let supplement = PickupCodeParser.parseAll(
+            "【兔喜】包裹已到春天大道兔喜快递柜2号室内柜，取件码321704")
+        let supplementPlan = AutoImport.plan(supplement, existing: supplementExisting)
+        check(supplementPlan.additions.isEmpty
+              && supplementPlan.updates[supplementExisting[0].uuid]?.locker == "2号室内柜",
+              "后续通知补柜号")
+        let supplementTwice = AutoImport.plan(
+            supplement,
+            existing: [supplementPlan.updates[supplementExisting[0].uuid] ?? supplementExisting[0]])
+        check(supplementTwice.count == 0, "补柜号重放幂等")
+        // 9 强营销带码拒绝，真实件积分尾巴不误杀
+        check(PickupCodeParser.parseAll("【快递】恭喜中奖，包裹已到驿站，取件码654321").isEmpty,
+              "中奖带码拒绝")
+        check(PickupCodeParser.parseAll("【快递】低息贷款，包裹已到驿站，取件码654321").isEmpty,
+              "贷款带码拒绝")
+        check(PickupCodeParser.parseAll("【菜鸟驿站】包裹已到站，取件码7-7-3344，积分兑换好礼活动进行中")
+              .map(\.code) == ["7-7-3344"], "真实件积分尾巴不误杀")
+        // 10 超长换行两条都导入；真超长明确部分成功且不记整段已导入
+        let longStore = PickupStore(support: root.appendingPathComponent("audit-long"))
+        func receiveLong(_ text: String) async -> String {
+            await AutoImport.importInBackground(text: text, store: longStore, providers: .init()) { _ in }
+        }
+        let blankFlood = eastArrive + String(repeating: "\n", count: 20030) + westArrive
+        let blankMessage = await receiveLong(blankFlood)
+        check(blankMessage.contains("已导入 2") && longStore.codes.count == 2,
+              "两万换行两条都导入 \(blankMessage)")
+        let partialText = "【丰巢】包裹已存入南门丰巢快递柜，取件码654321。"
+            + String(repeating: "啊", count: 21000) + eastArrive
+        let partialMessage = await receiveLong(partialText)
+        check(partialMessage.contains("仅处理前一部分")
+              && !AutoImport.isImported(fingerprint: AutoImport.fingerprint(of: partialText)),
+              "超长部分成功不记已导入 \(partialMessage)")
         for failure in failures { print("失败 \(failure)") }
         print("新增检查合计 \(count - failures.count)/\(count)")
         if !failures.isEmpty { exit(1) }

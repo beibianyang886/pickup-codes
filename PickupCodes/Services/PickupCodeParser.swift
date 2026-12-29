@@ -28,10 +28,13 @@ struct ParsedPickup: Identifiable, Equatable {
         (note.hasPrefix("尾号") && otherNote.hasPrefix("尾号") && note.prefix(6) != otherNote.prefix(6))
     }
 
-    /// 无驿站名时，两个明确且不同的平台同码更可能是两件包裹，不合并。
+    /// 两个明确且不同的平台同码更可能是两件包裹，不合并。
+    /// 判断必须与导入顺序无关：旧版只看自身站名是否为空，
+    /// 「淘宝无站名在前、京东有站名在后」会被吞成一件，反序却保留两件。
+    /// 同站同码分属两个平台同样按两件处理，宁可多一件待核对，
+    /// 不把另一件的截止时间绑到这件上。
     func platformConflicts(with other: PickupPlatform) -> Bool {
-        station.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && platform != other
+        platform != other
             && platform != .sms && platform != .other
             && other != .sms && other != .other
     }
@@ -261,30 +264,74 @@ enum PickupCodeParser {
         })
     }
 
-    /// 同批同码同站先合并字段再去重：到件短信与催取短信一起导入时，
+    /// 两条解析结果是否可能指同一件包裹：同码、站名相容
+    /// （相等/一边为空/品牌泛称对同品牌具体门店）、柜号快递尾号
+    /// 无冲突、平台无冲突。判断对两边对称，不依赖导入顺序。
+    static func compatible(_ first: ParsedPickup, _ second: ParsedPickup) -> Bool {
+        first.code.caseInsensitiveCompare(second.code) == .orderedSame
+            && StationName.compatible(first.station, second.station)
+            && !first.differentParcel(carrier: second.carrier, note: second.note, locker: second.locker)
+            && !first.platformConflicts(with: second.platform)
+    }
+
+    /// 同批同码先合并字段再去重：到件短信与催取短信一起导入时，
     /// 截止时间取较早者、滞留状态保留，不因顺序丢失。
+    /// 合并规则与顺序无关：身份完全一致的先折叠；其余只合并
+    /// 「互为唯一候选」的一对。东西两站同码加一条无站名催取时，
+    /// 催取对两站都相容，不绑给排在前面的那件，单独保留待核对，
+    /// 调换短信顺序结果不变。
     static func deduplicated(_ items: [ParsedPickup]) -> [ParsedPickup] {
         var results: [ParsedPickup] = []
         for item in items {
-            if let index = results.firstIndex(where: {
-                $0.code == item.code
-                    // 同码催取常不带驿站名：一边无站一边有站视为同一件合并，
-                    // 两边都有站且不同仍是两件（同码不同站不吞）。
-                    && ($0.station == item.station || $0.station.isEmpty || item.station.isEmpty)
-                    && !item.differentParcel(carrier: $0.carrier, note: $0.note, locker: $0.locker)
-                    && !item.platformConflicts(with: $0.platform)
-            }) {
+            if let index = results.firstIndex(where: { sameIdentity($0, item) }) {
                 results[index] = merged(results[index], item)
             } else {
                 results.append(item)
             }
         }
+        var changed = true
+        while changed {
+            changed = false
+            outer: for index in results.indices {
+                let partners = results.indices.filter {
+                    $0 != index && compatible(results[index], results[$0])
+                }
+                guard partners.count == 1, let partner = partners.first else { continue }
+                let reverse = results.indices.filter {
+                    $0 != partner && compatible(results[partner], results[$0])
+                }
+                guard reverse == [index] else { continue }
+                let keep = min(index, partner)
+                let drop = max(index, partner)
+                results[keep] = merged(results[keep], results[drop])
+                results.remove(at: drop)
+                changed = true
+                break outer
+            }
+        }
         return results
+    }
+
+    /// 身份完全一致（同码同站同柜同快递同平台且尾号不冲突）必是同一件，
+    /// 重复粘贴同一条短信先折叠，避免互唯一判断被三份副本卡住。
+    private static func sameIdentity(_ first: ParsedPickup, _ second: ParsedPickup) -> Bool {
+        first.code.caseInsensitiveCompare(second.code) == .orderedSame
+            && first.station == second.station
+            && first.locker == second.locker
+            && first.carrier == second.carrier
+            && first.platform == second.platform
+            && !first.differentParcel(carrier: second.carrier, note: second.note, locker: second.locker)
     }
 
     private static func merged(_ first: ParsedPickup, _ second: ParsedPickup) -> ParsedPickup {
         var result = first
-        if result.station.isEmpty { result.station = second.station }
+        // 具体门店优先于品牌泛称：催取在前（丰巢快递柜）、到件在后
+        // （东门丰巢快递柜）合并后仍显示具体门店。
+        if result.station.isEmpty
+            || (StationName.isGeneric(result.station) && !second.station.isEmpty
+                && !StationName.isGeneric(second.station)) {
+            result.station = second.station
+        }
         if result.locker.isEmpty { result.locker = second.locker }
         if result.carrier.isEmpty { result.carrier = second.carrier }
         if result.platform == .sms || result.platform == .other { result.platform = second.platform }
@@ -869,10 +916,14 @@ enum PickupCodeParser {
     }
 
     private static func extractNote(from text: String) -> String {
+        // 催取单独成件（同码多站无法确定归属）时也要带滞留标记，
+        // 不能只有合并进旧件时才显示即将超时。
+        let urgent = ["滞留", "即将超时", "免费保管即将", "已超时", "已逾期"]
+            .contains(where: text.contains)
         if let tail = firstMatch(pattern: notePattern, in: text) {
-            return "尾号\(tail)"
+            return urgent ? "尾号\(tail) · 即将超时" : "尾号\(tail)"
         }
-        return ""
+        return urgent ? "即将超时" : ""
     }
 
     // MARK: - 驿站名

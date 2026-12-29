@@ -10,6 +10,7 @@ struct AddPickupCodeView: View {
     @State private var smsText = ""
     @State private var code = ""
     @State private var station = ""
+    @State private var locker = ""
     @State private var carrier = ""
     @State private var platform: PickupPlatform = .other
     @State private var note = ""
@@ -36,6 +37,7 @@ struct AddPickupCodeView: View {
         self.editing = editing
         _code = State(initialValue: editing?.code ?? "")
         _station = State(initialValue: editing?.station ?? "")
+        _locker = State(initialValue: editing?.locker ?? "")
         _carrier = State(initialValue: editing?.carrier ?? "")
         _platform = State(initialValue: editing?.platform ?? .other)
         _note = State(initialValue: editing?.note ?? "")
@@ -56,6 +58,7 @@ struct AddPickupCodeView: View {
                         Text("取件码最多 32 位，请核对").font(.caption).foregroundStyle(.red)
                     }
                     TextField("驿站 / 网点 / 快递柜", text: $station)
+                    TextField("柜号（如 2号室内柜，可选）", text: $locker)
                     TextField("快递公司", text: $carrier)
                     Picker("平台来源", selection: $platform) {
                         ForEach(PickupPlatform.allCases) { p in
@@ -170,6 +173,7 @@ struct AddPickupCodeView: View {
             items[0].code = editedCode
             items[0].carrier = carrier
             items[0].station = station
+            items[0].locker = locker.trimmingCharacters(in: .whitespacesAndNewlines)
             items[0].note = note
             items[0].freeUntil = freeUntil
             items[0].platform = platform
@@ -181,6 +185,7 @@ struct AddPickupCodeView: View {
         if let previous = suggested {
             if code == previous.code { code = "" }
             if station == previous.station { station = "" }
+            if locker == previous.locker { locker = "" }
             if carrier == previous.carrier { carrier = "" }
             if platform == previous.platform { platform = .other }
             if note == previous.note { note = "" }
@@ -257,6 +262,7 @@ struct AddPickupCodeView: View {
     private func apply(_ parsed: ParsedPickup) {
         code = parsed.code
         station = parsed.station
+        locker = parsed.locker
         carrier = parsed.carrier
         platform = parsed.platform
         if note.isEmpty || note == suggested?.note { note = parsed.note }
@@ -275,7 +281,7 @@ struct AddPickupCodeView: View {
         let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedStation = station.trimmingCharacters(in: .whitespacesAndNewlines)
         let key = AutoImport.duplicateKey(code: trimmedCode, station: trimmedStation)
-        let suggestedLocker = (suggested?.code == trimmedCode) ? (suggested?.locker ?? "") : ""
+                let suggestedLocker = locker.trimmingCharacters(in: .whitespacesAndNewlines)
         if !confirmed && store.codes.contains(where: {
             !$0.isPickedUp && $0.uuid != editing?.uuid &&
                 AutoImport.duplicateKey(code: $0.code, station: $0.station) == key &&
@@ -295,6 +301,7 @@ struct AddPickupCodeView: View {
                 value.freeUntil = freeUntil
                 value.code = trimmedCode
                 value.station = trimmedStation
+                value.locker = locker.trimmingCharacters(in: .whitespacesAndNewlines)
                 value.carrier = carrier.trimmingCharacters(in: .whitespacesAndNewlines)
                 value.platform = platform
                 value.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -313,9 +320,11 @@ struct AddPickupCodeView: View {
     }
 
     private func saveRecord(_ trimmedCode: String, station trimmedStation: String, rawText ownRawText: String) {
+        // 单条截图不保留原文，柜号必须随记录一起存，不能只靠原文回填。
         let item = PickupCode(
             code: trimmedCode,
             station: trimmedStation,
+            locker: locker.trimmingCharacters(in: .whitespacesAndNewlines),
             carrier: carrier.trimmingCharacters(in: .whitespacesAndNewlines),
             platform: platform,
             note: note.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -323,6 +332,7 @@ struct AddPickupCodeView: View {
             aiParsed: suggested?.aiParsed == true && suggested?.code == trimmedCode
         )
         store.insert(item)
+        AutoImport.recordMessageFingerprint(text: ownRawText)
         finishAfterWrite()
     }
 

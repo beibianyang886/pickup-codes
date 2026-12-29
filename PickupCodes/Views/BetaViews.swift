@@ -36,7 +36,16 @@ struct StationAliasView: View {
                 TextField("统一显示名称，例如小区东门", text: $target)
                 TextField("另加一个原站名（可选）", text: $extra)
                 Button("保存分组 · 已选 \(selected.count) 个站名") {
-                    store.aliases.assign(Array(selected) + [extra], to: target)
+                    // 营业时间随别名迁移：改名前的关门设置不能失效。
+                    let sources = Array(selected) + [extra]
+                    let oldKeys = sources.map {
+                        StationHoursSettings.key(for: $0, aliases: store.aliases)
+                    }
+                    store.aliases.assign(sources, to: target)
+                    StationHoursSettings.migrate(
+                        from: oldKeys,
+                        to: StationHoursSettings.key(for: target, aliases: store.aliases),
+                        name: target.trimmingCharacters(in: .whitespacesAndNewlines))
                     selected.removeAll()
                     extra = ""
                     target = ""
@@ -67,7 +76,16 @@ struct StationAliasView: View {
                         }
                         .swipeActions {
                             Button("解除", role: .destructive) {
+                                let destination = store.aliases.names[key] ?? ""
                                 store.aliases.names.removeValue(forKey: key)
+                                // 该别名再无其他原站名时，营业时间迁回原站名，
+                                // 关门提醒不因解除别名消失。
+                                if !destination.isEmpty,
+                                   !store.aliases.names.values.contains(destination) {
+                                    StationHoursSettings.migrate(
+                                        from: [PickupCode.normalizedStation(destination)],
+                                        to: key, name: key)
+                                }
                                 sync()
                             }
                         }
@@ -153,7 +171,7 @@ struct PickupShareView: View {
                             .frame(maxWidth: .infinity)
                     }.glassButton(prominent: true)
                     .disabled(batch.items.count > 100)
-                    Text("仅含站名、快递公司和取件码。每 10 件分为一张图，单次最多 100 件。")
+                    Text("仅含站名、柜号、快递公司和取件码。每 10 件分为一张图，单次最多 100 件。")
                         .font(.caption).foregroundStyle(.secondary)
                     if failed { Text("图片生成失败，请改用文字分享。").foregroundStyle(.red) }
                 }.padding()
@@ -197,7 +215,7 @@ private struct SharePoster: View {
             }.foregroundStyle(Color(red: 0.16, green: 0.34, blue: 0.53))
             ForEach(rows) { item in
                 VStack(alignment: .leading, spacing: 6) {
-                    Text([item.station.isEmpty ? item.platformRaw : item.station, item.carrier]
+                    Text([item.station.isEmpty ? item.platformRaw : item.station, item.locker, item.carrier]
                         .filter { !$0.isEmpty }.map(PickupShare.safe).joined(separator: " · "))
                         .font(.system(size: 16)).foregroundStyle(.secondary)
                     Text(PickupShare.safe(item.code))

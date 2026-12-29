@@ -65,33 +65,54 @@ enum PickupOrder: String, CaseIterable {
 enum LockerDeadline {
     /// 识别带明确月日或「今天/明天/后天+时刻」的免费保管截止时间。
     /// 「免费保管24小时」这类相对时长不起算猜测。
+    /// 提取分层，互不覆盖：明确的免费截止（免费保管至…）优先，
+    /// 其次收费起点，再次退回时间，最后才是「请于…前取件」这类
+    /// 通用取件时限。「请于今天17点后取件，免费保管至明天18:00」
+    /// 取次日 18:00，不把可取时间当免费截止；
+    /// 「免费保管至12月21日18:00，12月24日前未取将退回」取 21 日。
     static func detect(_ text: String, now: Date = Date(), calendar: Calendar = .current) -> Date? {
         let input = text.folding(options: .widthInsensitive, locale: nil)
-        if let relative = relativeDayDeadline(input, now: now, calendar: calendar) {
-            return relative
+        if let explicit = relativeDayDeadline(input, explicitOnly: true, now: now, calendar: calendar) {
+            return explicit
+        }
+        if let absolute = absoluteDeadline(input, now: now, calendar: calendar) {
+            return absolute
         }
         // 「48小时后开始收费」：收费起点明确，按导入时刻起算；
-        // 「免费保管24小时」无明确起点仍不猜（见下方注释）。
+        // 「免费保管24小时」无明确起点仍不猜。
         if let hours = firstNumber(pattern: #"(\d{1,3})\s*小时后(?:开始)?收费"#, in: input),
            (1...720).contains(hours) {
             return now.addingTimeInterval(TimeInterval(hours) * 3600)
         }
         // 「12月27日前未取将退回」：明确月日+退回语境，无时刻按当日 23:59。
+        // 只在没有明确免费截止时才用退回时间兜底。
         if let returned = returnDeadline(input, now: now, calendar: calendar) {
             return returned
         }
+        return relativeDayDeadline(input, explicitOnly: false, now: now, calendar: calendar)
+    }
+
+    /// 「免费保管至12月21日18:00」「收费开始时间12月21日18:00」式明确月日时刻。
+    private static func absoluteDeadline(_ input: String, now: Date, calendar: Calendar) -> Date? {
         let pattern = #"(?:免费(?:保管|存放|保存|寄存)?(?:期)?(?:截止至|截至|到期时间|截止|至|到)|收费开始时间)[为是: ]*(?:(\d{4})[年/-])?(\d{1,2})[月/-](\d{1,2})日?\s*(\d{1,2}):(\d{2})(?!\d)"#
         guard let re = try? NSRegularExpression(pattern: pattern),
               let match = re.firstMatch(in: input, range: NSRange(input.startIndex..., in: input)) else { return nil }
         func number(_ i: Int) -> Int? {
             Range(match.range(at: i), in: input).flatMap { Int(input[$0]) }
         }
-        guard let month = number(2), let day = number(3), let hour = number(4), let minute = number(5) else { return nil }
+        guard let month = number(2), let day = number(3), var hour = number(4), let minute = number(5) else { return nil }
+        // 「12月21日24:00」即次日 00:00，跨月靠日历顺延。
+        let nextDay = hour == 24 && minute == 0
+        if nextDay { hour = 0 }
         var year = number(1) ?? calendar.component(.year, from: now)
         if number(1) == nil && month == 1 && calendar.component(.month, from: now) == 12 { year += 1 }
         let parts = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)
-        guard parts.isValidDate(in: calendar), let date = calendar.date(from: parts),
-              date >= now.addingTimeInterval(-86400), date < now.addingTimeInterval(366 * 86400) else { return nil }
+        guard parts.isValidDate(in: calendar), var date = calendar.date(from: parts) else { return nil }
+        if nextDay {
+            guard let shifted = calendar.date(byAdding: .day, value: 1, to: date) else { return nil }
+            date = shifted
+        }
+        guard date >= now.addingTimeInterval(-86400), date < now.addingTimeInterval(366 * 86400) else { return nil }
         return date
     }
 
@@ -120,8 +141,14 @@ enum LockerDeadline {
     }
 
     /// 「免费保管至明天18:00」「明天上午9点」「今晚22点」等相对日写法，按导入时刻换算。
-    private static func relativeDayDeadline(_ input: String, now: Date, calendar: Calendar) -> Date? {
-        let pattern = #"(?:(?:免费(?:保管|存放|保存|寄存)?(?:期)?(?:截止至|截至|截止|至|到)?|请于|请在|务必于|最迟|截止至|截至)[为是: ]*)(今天|今日|今晚|明天|明日|明早|明晚|后天)\s*(上午|下午|晚上|晚|中午)?\s*(\d{1,2})(?:[:：](\d{2})|[点时](半|(\d{1,2})分?)?)(?!\d)"#
+    /// explicitOnly 时只认带「免费…至/到」的明确免费截止，
+    /// 「请于今天17点后取件」这类可取时间不抢先；通用写法作最后兜底。
+    private static func relativeDayDeadline(_ input: String, explicitOnly: Bool,
+                                            now: Date, calendar: Calendar) -> Date? {
+        let lead = explicitOnly
+            ? #"(?:免费(?:保管|存放|保存|寄存)?(?:期)?(?:截止至|截至|截止|至|到)?)"#
+            : #"(?:免费(?:保管|存放|保存|寄存)?(?:期)?(?:截止至|截至|截止|至|到)?|请于|请在|务必于|最迟|截止至|截至)"#
+        let pattern = lead + #"[为是: ]*(今天|今日|今晚|明天|明日|明早|明晚|后天)\s*(上午|下午|晚上|傍晚|晚|中午|凌晨|早上|早晨)?\s*(\d{1,2})(?:[:：](\d{2})|[点时](半|(\d{1,2})分?)?)(?!\d)"#
         guard let re = try? NSRegularExpression(pattern: pattern),
               let match = re.firstMatch(in: input, range: NSRange(input.startIndex..., in: input)),
               let dayRange = Range(match.range(at: 1), in: input),
@@ -135,15 +162,26 @@ enum LockerDeadline {
                 ?? Range(match.range(at: 6), in: input).map { String(input[$0]) }
             minute = minuteText.flatMap(Int.init) ?? 0
         }
-        // 下午/晚上/中午/今晚/明晚的 1–11 点按 13–23 点理解
-        // （明天中午1点=13:00）；上午/明早保持原值。
         let period = Range(match.range(at: 2), in: input).map { String(input[$0]) }
         let dayWord = String(input[dayRange])
-        if (period == "下午" || period == "晚上" || period == "晚" || period == "中午"
-            || dayWord == "今晚" || dayWord == "明晚"),
-           (1...11).contains(hour) { hour += 12 }
+        var offset = ["今天": 0, "今日": 0, "今晚": 0, "明天": 1, "明日": 1, "明早": 1, "明晚": 1, "后天": 2][dayWord] ?? 0
+        // 「今晚12点」「明天晚上12点」是午夜次日 00:00，不是中午 12:00；
+        // 「24:00」同理顺延一天。上午/中午 12 点仍是 12:00。
+        let evening = period == "晚上" || period == "傍晚" || period == "晚"
+            || dayWord == "今晚" || dayWord == "明晚"
+        if hour == 24 && minute == 0 {
+            hour = 0
+            offset += 1
+        } else if evening && hour == 12 && minute == 0 {
+            hour = 0
+            offset += 1
+        } else if (period == "下午" || period == "中午" || evening),
+                  (1...11).contains(hour) {
+            // 下午/晚上/中午/今晚/明晚的 1–11 点按 13–23 点理解
+            // （明天中午1点=13:00）；上午/凌晨/明早保持原值。
+            hour += 12
+        }
         guard (0...23).contains(hour), (0...59).contains(minute) else { return nil }
-        let offset = ["今天": 0, "今日": 0, "今晚": 0, "明天": 1, "明日": 1, "明早": 1, "明晚": 1, "后天": 2][dayWord] ?? 0
         guard let day = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: now)),
               let date = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day),
               date >= now.addingTimeInterval(-86400) else { return nil }
@@ -177,7 +215,8 @@ struct PickupShare: Identifiable {
             guard let rows = groups[label], let first = rows.first else { return nil }
             let title = Self.safe(first.station.isEmpty ? first.platformRaw : first.station)
             // 取件码本身不做手机号脱敏（11 位码会被误伤），只去换行。
-            let codes = rows.map { [Self.safe($0.carrier),
+            // 柜号必须带上：同站同码分属室内/室外柜时，代取人靠柜号分辨。
+            let codes = rows.map { [Self.safe($0.carrier), Self.safe($0.locker),
                                     $0.code.split(whereSeparator: \.isNewline).joined(separator: " ")]
                 .filter { !$0.isEmpty }.joined(separator: "  ") }
             return "\(title) · \(rows.count) 件\n" + codes.joined(separator: "\n")
@@ -268,6 +307,31 @@ enum StationHoursSettings {
             defaults.set(data, forKey: preference)
         }
     }
+
+    /// 别名变更时把营业时间迁到新键下：改别名前按原站名存的设置
+    /// 不能因为展示名变了就失效（关门提醒整条消失）。
+    /// 新键已有设置时以新键为准，旧键条目移除，避免同站两份设置打架。
+    static func migrated(_ table: [String: StationHours],
+                         from oldKeys: [String], to newKey: String,
+                         name: String) -> [String: StationHours] {
+        var result = table
+        let moving = oldKeys.filter { $0 != newKey }
+        if result[newKey] == nil,
+           let found = moving.compactMap({ result[$0] }).first {
+            var hours = found
+            hours.name = name
+            result[newKey] = hours
+        }
+        for key in moving { result.removeValue(forKey: key) }
+        return result
+    }
+
+    static func migrate(from oldKeys: [String], to newKey: String, name: String,
+                        defaults: UserDefaults = .standard) {
+        let table = load(defaults: defaults)
+        guard !table.isEmpty else { return }
+        save(migrated(table, from: oldKeys, to: newKey, name: name), defaults: defaults)
+    }
 }
 
 /// 关门提醒的纯逻辑：下一次提醒时刻 + 按站汇总的提醒计划。
@@ -309,12 +373,15 @@ enum StationClosingReminder {
     }
 
     /// 当前有待取件的驿站（别名归一后分组），供设置列表与计划共用。
-    /// 空站名记录不属于任何驿站，不计入。
+    /// 空站名记录不属于任何驿站，不计入。originalKeys 是组内记录
+    /// 原站名的存储键：营业时间可能是在改别名前按原站名存的，
+    /// 查表时要能回退到原站名，不能改个别名提醒就消失。
     static func pendingStations(_ codes: [PickupCode], aliases: StationAliases)
-        -> [(key: String, name: String, count: Int)] {
+        -> [(key: String, name: String, count: Int, originalKeys: [String])] {
         var order: [String] = []
         var names: [String: String] = [:]
         var counts: [String: Int] = [:]
+        var originals: [String: [String]] = [:]
         for item in codes where !item.isPickedUp && item.deletedAt == nil {
             let display = aliases.name(item.station)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -325,8 +392,25 @@ enum StationClosingReminder {
                 names[key] = display
             }
             counts[key, default: 0] += 1
+            let originalKey = PickupCode.normalizedStation(item.station)
+            if !originalKey.isEmpty && originalKey != key
+                && !(originals[key] ?? []).contains(originalKey) {
+                originals[key, default: []].append(originalKey)
+            }
         }
-        return order.map { (key: $0, name: names[$0] ?? $0, count: counts[$0] ?? 0) }
+        return order.map {
+            (key: $0, name: names[$0] ?? $0, count: counts[$0] ?? 0,
+             originalKeys: originals[$0] ?? [])
+        }
+    }
+
+    /// 查某站的营业时间：先按别名归一键，查不到再按原站名键回退
+    /// （改别名前存的设置）。多份时取关门最早的一份先提醒。
+    static func hours(key: String, originalKeys: [String],
+                      in table: [String: StationHours]) -> StationHours? {
+        if let direct = table[key] { return direct }
+        return originalKeys.compactMap { table[$0] }
+            .min { $0.closeMinute - $0.leadMinutes < $1.closeMinute - $1.leadMinutes }
     }
 
     /// 生成关门提醒计划：只含「已设置营业时间且仍有待取件」的驿站，
@@ -337,7 +421,7 @@ enum StationClosingReminder {
         guard limit > 0, !table.isEmpty else { return [] }
         var plans: [Plan] = []
         for station in pendingStations(codes, aliases: aliases) {
-            guard let hours = table[station.key],
+            guard let hours = hours(key: station.key, originalKeys: station.originalKeys, in: table),
                   let fire = nextFireDate(closeMinute: hours.closeMinute,
                                           leadMinutes: hours.leadMinutes,
                                           now: now, calendar: calendar)

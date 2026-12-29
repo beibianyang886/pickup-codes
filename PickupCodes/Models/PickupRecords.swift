@@ -111,8 +111,8 @@ enum LockerLabel {
         #"(?<![0-9A-Za-z])("# + number + #")\s*号\s*(室内|室外)\s*"# + brand + #"\s*("# + suffix + #")(?!台)"#,
         #"(室内|室外)\s*(?<![0-9A-Za-z])("# + number + #")\s*号\s*"# + brand + #"\s*("# + suffix + #")(?!台)"#,
         #"(?<![0-9A-Za-z])("# + number + #")\s*号\s*("# + suffix + #")(?!台)"#,
-        #"(室内|室外)\s*"# + brand + #"\s*(?:自助取件柜|自助柜|快递柜|智能柜|自提柜|包裹柜|取件柜)\s*("# + number + #")\s*号(?![0-9楼门店])"#,
-        #"(?:自助取件柜|自助柜|快递柜|智能柜|自提柜|包裹柜|取件柜)\s*("# + number + #")\s*号(?![0-9楼门店])"#
+        #"(室内|室外)\s*"# + brand + #"\s*(?:自助取件柜|自助柜|快递柜|智能柜|自提柜|包裹柜|取件柜)\s*("# + number + #")\s*号(?![0-9楼门店]|室内|室外)"#,
+        #"(?:自助取件柜|自助柜|快递柜|智能柜|自提柜|包裹柜|取件柜)\s*("# + number + #")\s*号(?![0-9楼门店]|室内|室外)"#
     ].map { try! NSRegularExpression(pattern: $0) }
 
     /// 从一段文本里提取第一个柜号；没有返回空串。
@@ -150,7 +150,19 @@ enum LockerLabel {
                 }
             }
         }
-        return candidates.min { ($0.location, $0.order) < ($1.location, $1.order) }?.label ?? ""
+        guard let first = candidates.min(by: { ($0.location, $0.order) < ($1.location, $1.order) })
+        else { return "" }
+        // 同一柜号带室内/室外限定的写法更具体：
+        // 「快递柜2号室内柜」不能只取成 2号柜丢掉室内外区分。
+        let numberPrefix = first.label.split(separator: "号").first.map(String.init) ?? ""
+        if !first.label.contains("室内") && !first.label.contains("室外"),
+           let qualified = candidates
+               .filter({ $0.label.hasPrefix(numberPrefix + "号")
+                   && ($0.label.contains("室内") || $0.label.contains("室外")) })
+               .min(by: { ($0.location, $0.order) < ($1.location, $1.order) }) {
+            return qualified.label
+        }
+        return first.label
     }
 
     /// AI 返回的 locker 字段归一：容忍「柜号1」「一号柜」「2号自助柜」
@@ -229,6 +241,41 @@ extension PickupCode {
         var copy = self
         copy.locker = found
         return copy
+    }
+}
+
+/// 驿站名相容判断：品牌泛称（「丰巢快递柜」「菜鸟驿站」）不是具体门店，
+/// 催取短信只写品牌时应与同品牌的具体门店（「东门丰巢快递柜」）视为
+/// 可能同一件，而不是新开一个品牌站；不同品牌泛称之间仍是不同站。
+enum StationName {
+    /// 泛称 -> 品牌核心词，具体站名含核心词才相容。
+    private static let genericCores: [(name: String, core: String)] = [
+        ("丰巢快递柜", "丰巢"), ("菜鸟驿站", "菜鸟"), ("妈妈驿站", "妈妈"),
+        ("多多驿站", "多多"), ("兔喜生活", "兔喜"), ("兔喜快递超市", "兔喜"),
+        ("小兵驿站", "小兵"), ("蓝店驿站", "蓝店"), ("熊猫快收", "熊猫快收"),
+        ("驿收发", "驿收发"), ("速递易", "速递易"), ("中邮驿站", "中邮"),
+        ("邮政驿站", "邮政"), ("快递柜", "快递柜"), ("自提柜", "自提柜"),
+        ("智能柜", "智能柜"), ("包裹柜", "包裹柜"), ("快递超市", "快递超市"),
+        ("代收点", "代收点"), ("驿站", "驿站")
+    ]
+
+    static func isGeneric(_ station: String) -> Bool {
+        let name = PickupCode.normalizedStation(station)
+        return genericCores.contains { PickupCode.normalizedStation($0.name) == name }
+    }
+
+    /// 两站名是否可能指同一门店：相等、一边为空、或一边为泛称且
+    /// 另一边含其品牌核心词。两边都是具体门店且不同则不相容。
+    static func compatible(_ first: String, _ second: String) -> Bool {
+        let a = PickupCode.normalizedStation(first)
+        let b = PickupCode.normalizedStation(second)
+        if a == b || a.isEmpty || b.isEmpty { return true }
+        for entry in genericCores {
+            let generic = PickupCode.normalizedStation(entry.name)
+            if a == generic && b.contains(entry.core) { return true }
+            if b == generic && a.contains(entry.core) { return true }
+        }
+        return false
     }
 }
 

@@ -67,7 +67,9 @@ struct StationPickupView: View {
                                         .multilineTextAlignment(.center)
                                         .strikethrough(!pending.contains(item.uuid))
                                         .privacySensitive()
-                                        .accessibilityLabel("取件码 " + item.code.map { String($0) }.joined(separator: " "))
+                                        .accessibilityLabel(([item.locker, item.carrier]
+                                        .filter { !$0.isEmpty } + ["取件码 " + item.code.map { String($0) }.joined(separator: " ")])
+                                        .joined(separator: "，"))
                                     if !item.locker.isEmpty {
                                         HStack(spacing: 5) {
                                             Image(systemName: "archivebox.fill")

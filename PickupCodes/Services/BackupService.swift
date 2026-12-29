@@ -98,12 +98,20 @@ enum BackupService {
     private struct Key: Hashable {
         let code: String
         let station: String
+        // 同站同码分属室内/室外柜是两件，合并时不能因已有室内柜
+        // 就把备份里的室外柜当重复跳过。
+        let locker: String
         // 与导出时的 ISO 8601 秒级精度一致。
         let second: Int64
 
-        init(_ code: String, _ station: String, _ createdAt: Date) {
+        init(_ code: String, _ station: String, _ locker: String, _ createdAt: Date) {
             self.code = code
             self.station = station
+            let normalized = LockerLabel.normalized(locker)
+            self.locker = normalized.isEmpty
+                ? locker.trimmingCharacters(in: .whitespacesAndNewlines)
+                    .folding(options: [.widthInsensitive, .caseInsensitive], locale: nil)
+                : normalized
             second = Int64(createdAt.timeIntervalSince1970.rounded(.down))
         }
     }
@@ -119,10 +127,10 @@ enum BackupService {
     static func newRecords(from backup: BackupFile, existing: [PickupCode], keepConflicts: Bool = false) -> [PickupCode] {
         var knownUUIDs = Set(existing.map(\.uuid))
         // 只和导入前的库比对近似键。同一份备份内两个不同 UUID 不可因秒级精度而合并。
-        let knownKeys = Set(existing.map { Key($0.code, $0.station, $0.createdAt) })
+        let knownKeys = Set(existing.map { Key($0.code, $0.station, $0.locker, $0.createdAt) })
         var newItems: [PickupCode] = []
         for item in backup.items {
-            let key = Key(item.code, item.station, item.createdAt)
+            let key = Key(item.code, item.station, item.locker ?? "", item.createdAt)
             guard let uuid = UUID(uuidString: item.uuid), !knownUUIDs.contains(uuid),
                   !item.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   keepConflicts || !knownKeys.contains(key) else { continue }

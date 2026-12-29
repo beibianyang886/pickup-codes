@@ -84,54 +84,6 @@ enum PlatformJump {
         )
     ]
 
-    /// 身份码刷新跳转：身份码是用户导入的截图、不会自动刷新，
-    /// 过期后跳回平台身份码页重新截图。淘宝用 App 内已有
-    /// authCode 身份码入口，跳不过去兜底打开淘宝 App；
-    /// 拼多多用原取件码 scheme（不改），兜底打开拼多多 App。
-    static func identityRefreshTarget(_ platformID: String) -> Target? {
-        switch platformID {
-        case "taobao":
-            return Target(
-                id: "taobao-identity-refresh",
-                name: "去淘宝刷新",
-                subtitle: "淘宝内打开取件身份码",
-                iconName: "tag.fill",
-                appURL: "taobao://m.taobao.com/tbopen/index.html?h5Url=https://market.m.taobao.com/app/cn-yz/multi-activity/authCode.html",
-                fallbackAppURL: "taobao://",
-                webURL: "https://m.taobao.com/",
-                verified: true)
-        case "pinduoduo":
-            return Target(
-                id: "pinduoduo-identity-refresh",
-                name: "去拼多多刷新",
-                subtitle: "直达拼多多取件码页",
-                iconName: "bag.fill",
-                appURL: "pinduoduo://com.xunmeng.pinduoduo/mdkd/package?tab=ID_CODE&entry_source=11",
-                fallbackAppURL: "pinduoduo://",
-                webURL: "https://mobile.yangkeduo.com/",
-                verified: true)
-        default:
-            return nil
-        }
-    }
-
-    /// 身份码截图已导入天数（按自然日，导入当天为 0）。
-    static func identityAgeDays(importedAt: Date, now: Date = Date(),
-                                calendar: Calendar = .current) -> Int {
-        let days = calendar.dateComponents(
-            [.day], from: calendar.startOfDay(for: importedAt),
-            to: calendar.startOfDay(for: now)).day ?? 0
-        return max(0, days)
-    }
-
-    /// 导入超过 7 天的过期提醒文案，未超期返回 nil。
-    static func identityStaleWarning(importedAt: Date, now: Date = Date(),
-                                     calendar: Calendar = .current) -> String? {
-        let days = identityAgeDays(importedAt: importedAt, now: now, calendar: calendar)
-        guard days > 7 else { return nil }
-        return "已导入 \(days) 天，身份码可能过期，建议刷新"
-    }
-
     // MARK: - 入口开关与排序（用户自定义，存 UserDefaults）
 
     private static let orderKey = "platformJump.order"

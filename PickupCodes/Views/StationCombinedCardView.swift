@@ -191,9 +191,10 @@ struct StationCombinedCardView: View {
             .opacity(picked ? 0.55 : 1)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(picked
-                            ? "取件码 \(item.code)，已取，点按撤销"
-                            : "取件码 \(item.code)，待取，点按核销")
+        .accessibilityLabel([item.locker, item.carrier,
+                             "取件码 \(item.code)",
+                             picked ? "已取，点按撤销" : "待取，点按核销"]
+            .filter { !$0.isEmpty }.joined(separator: "，"))
     }
 
     private var undoBar: some View {

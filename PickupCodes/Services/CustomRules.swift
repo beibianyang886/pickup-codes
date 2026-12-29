@@ -78,6 +78,9 @@ struct CustomRules {
         guard !hits.isEmpty else { return false }
         // 豁免只针对通用包营销词；用户自加屏蔽词始终生效。
         guard hits.allSatisfy({ Self.presetBlocklist.contains($0) }) else { return true }
+        // 中奖/贷款/信用卡这类强营销词正规取件短信几乎不会出现，
+        // 即使伪造到站语境带取件码也整条拒绝，不走下面的尾巴豁免。
+        if hits.contains(where: { Self.hardBlocklist.contains($0) }) { return true }
         // 正规取件短信常在尾巴夹带营销文案（免费领取环保袋、积分兑换、
         // 限时秒杀专场），与「退订回T/优惠券」同理不能整条误杀：
         // 有明确到站语境 + 取件码标签时放行，纯营销短信仍拦截。
@@ -176,6 +179,11 @@ struct CustomRules {
     static let presetBlocklist = ["抽奖", "中奖", "贷款", "借款",
                                   "信用卡", "办卡", "刷单", "博彩",
                                   "积分兑换", "免费领取", "限时秒杀", "代开发票"]
+
+    /// 强营销词：命中即整条拒绝，不因到站语境豁免。
+    /// 「抽奖/积分兑换/免费领取/限时秒杀」可能出现在正规短信尾巴，不在此列。
+    static let hardBlocklist = ["中奖", "贷款", "借款", "信用卡",
+                                "办卡", "刷单", "博彩", "代开发票"]
 
     /// 旧版规则包带入、会误杀取件短信的屏蔽词，重新导入时自动清掉。
     static let riskyBlocklist = ["退订", "优惠券"]

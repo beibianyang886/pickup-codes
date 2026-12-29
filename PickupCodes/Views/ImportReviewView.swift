@@ -46,7 +46,9 @@ struct ImportReviewView: View {
             return items[index]
         }
         let standard = AutoImport.plan(chosen, existing: store.codes)
-        let plan = keepDuplicates ? AutoImport.ImportPlan(additions: chosen) : standard
+        let plan = keepDuplicates
+            ? AutoImport.plan(chosen, existing: store.codes, keepDuplicates: true)
+            : standard
         let aiCount = plan.additions.filter(\.aiParsed).count
         let updating = Set(plan.updates.values.map {
             AutoImport.duplicateKey(code: $0.code, station: $0.station)

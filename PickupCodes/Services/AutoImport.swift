@@ -63,6 +63,59 @@ enum AutoImport {
         UserDefaults.standard.set(list, forKey: key)
     }
 
+    // MARK: - 已导入短信指纹（防已取重放）
+
+    private static let messageFingerprintKey = "autoImport.recentMessageFingerprints"
+    /// 指纹保留 30 天：足够覆盖「导入后多日才取件、取后 24 小时内
+    /// 旧短信被自动化重放」，过期自动清除，不永久按码过滤。
+    private static let messageFingerprintLifetime: TimeInterval = 30 * 86400
+
+    /// 记录一条已导入短信的本机指纹（只存哈希与时间，不存原文；
+    /// 关闭保存原文时靠它认出重放）。
+    static func recordMessageFingerprint(text: String, now: Date = Date()) {
+        guard !text.isEmpty else { return }
+        recordMessageFingerprints([fingerprint(of: text)], now: now)
+    }
+
+    static func recordMessageFingerprints(_ fingerprints: [String], now: Date = Date()) {
+        guard !fingerprints.isEmpty else { return }
+        var table = storedMessageFingerprints(now: now)
+        for fingerprint in fingerprints {
+            table[fingerprint] = now.timeIntervalSince1970
+        }
+        // 上限 500 条，超限删最旧的。
+        if table.count > 500 {
+            for key in table.sorted(by: { $0.value < $1.value }).prefix(table.count - 500) {
+                table.removeValue(forKey: key.key)
+            }
+        }
+        UserDefaults.standard.set(table, forKey: messageFingerprintKey)
+    }
+
+    /// 仍在保留期内的短信指纹集合；读取时顺带清除过期条目。
+    static func recentMessageFingerprints(now: Date = Date()) -> Set<String> {
+        Set(storedMessageFingerprints(now: now).keys)
+    }
+
+    private static func storedMessageFingerprints(now: Date) -> [String: Double] {
+        let raw = UserDefaults.standard.dictionary(forKey: messageFingerprintKey) ?? [:]
+        var table: [String: Double] = [:]
+        for (key, value) in raw {
+            if let stamp = value as? Double,
+               now.timeIntervalSince1970 - stamp < messageFingerprintLifetime {
+                table[key] = stamp
+            }
+        }
+        if table.count != raw.count {
+            if table.isEmpty {
+                UserDefaults.standard.removeObject(forKey: messageFingerprintKey)
+            } else {
+                UserDefaults.standard.set(table, forKey: messageFingerprintKey)
+            }
+        }
+        return table
+    }
+
     #if canImport(UIKit)
     // MARK: - 剪贴板门控
 
@@ -114,26 +167,62 @@ enum AutoImport {
         }.joined(separator: "\u{1F}")
     }
 
-    /// 预览保留疑似不同的包裹，自动入库仍按码和站点去重。
+    /// 解析结果与一条待取记录是否可能指同一件包裹：同码、站名相容
+    /// （别名归一相等/一边为空/品牌泛称对同品牌具体门店）、
+    /// 柜号快递尾号无冲突、平台无冲突。对称判断，不依赖导入顺序。
+    static func compatible(_ item: ParsedPickup, with record: PickupCode,
+                           aliases: StationAliases = StationAliases.load()) -> Bool {
+        item.code.trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: [.widthInsensitive, .caseInsensitive], locale: nil)
+            == record.code.trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: [.widthInsensitive, .caseInsensitive], locale: nil)
+            && (StationName.compatible(item.station, record.station)
+                || StationName.compatible(aliases.name(item.station), aliases.name(record.station)))
+            && !item.differentParcel(carrier: record.carrier, note: record.note, locker: record.locker)
+            && !item.platformConflicts(with: record.platform)
+    }
+
+    /// 字段级确切命中：站名（别名归一）/柜号/快递都写明且相等。
+    /// 同站同码有两条一模一样的待取记录时，重导入是重复不是歧义，
+    /// 不能再新增一件；无站名催取对东西两站则不算确切命中。
+    private static func specificMatch(_ item: ParsedPickup, with record: PickupCode,
+                                      aliases: StationAliases) -> Bool {
+        let station = PickupCode.normalizedStation(aliases.name(item.station))
+        return !station.isEmpty
+            && station == PickupCode.normalizedStation(aliases.name(record.station))
+            && item.locker == record.locker
+            && item.carrier == record.carrier
+            && !item.differentParcel(carrier: record.carrier, note: record.note, locker: record.locker)
+            && !item.platformConflicts(with: record.platform)
+    }
+
+    private static func specificMatch(_ item: ParsedPickup, with other: ParsedPickup) -> Bool {
+        !item.station.isEmpty && item.station == other.station
+            && item.locker == other.locker
+            && item.carrier == other.carrier
+            && !item.differentParcel(carrier: other.carrier, note: other.note, locker: other.locker)
+            && !item.platformConflicts(with: other.platform)
+    }
+
+    /// 预览保留疑似不同的包裹：与待取记录无相容候选的是新件；
+    /// 相容候选多于一件的是同码歧义（东西两站同码加无站名催取），
+    /// 也保留展示让用户核对，禁止随意绑给第一件；
+    /// 唯一候选的只在 includeUpdates 且能补齐/更新字段时展示。
     static func reviewCandidates(_ items: [ParsedPickup], existing: [PickupCode], includeUpdates: Bool = false) -> [ParsedPickup] {
         guard !items.isEmpty else { return [] }
-        let pending = Dictionary(grouping: existing.filter { !$0.isPickedUp }) {
-            duplicateKey(code: $0.code, station: $0.station)
-        }
-        var seen: [String: [ParsedPickup]] = [:]
+        let aliases = StationAliases.load()
+        let pending = existing.filter { !$0.isPickedUp }
+        var seen: [ParsedPickup] = []
         return items.filter { item in
-            let key = duplicateKey(code: item.code, station: item.station)
-            if includeUpdates, reminderUpdate(item, matches: pending[key] ?? []) != nil { return true }
-            guard (pending[key] ?? []).allSatisfy({
-                      item.differentParcel(carrier: $0.carrier, note: $0.note, locker: $0.locker)
-                          || item.platformConflicts(with: $0.platform)
-                  }),
-                  (seen[key] ?? []).allSatisfy({
-                      item.differentParcel(carrier: $0.carrier, note: $0.note, locker: $0.locker)
-                          || item.platformConflicts(with: $0.platform)
-                  })
+            let matches = pending.filter { compatible(item, with: $0, aliases: aliases) }
+            if includeUpdates, fieldUpdate(item, matches: matches) != nil { return true }
+            let seenMatches = seen.filter { PickupCodeParser.compatible(item, $0) }
+            guard matches.count != 1,
+                  !matches.contains(where: { specificMatch(item, with: $0, aliases: aliases) }),
+                  seenMatches.count != 1,
+                  !seenMatches.contains(where: { specificMatch(item, with: $0) })
             else { return false }
-            seen[key, default: []].append(item)
+            seen.append(item)
             return true
         }
     }
@@ -146,22 +235,21 @@ enum AutoImport {
         }
     }
 
-    /// 已取记录不阻止下次使用相同的码；无站名不同平台同码保留两件。
+    /// 已取记录不阻止下次使用相同的码；不同平台同码保留两件。
+    /// 与待取记录恰有一个相容候选时视为同一件不重复入库
+    /// （字段补齐走 plan 的更新）；多候选歧义保留为新件待核对。
     static func newCandidates(_ items: [ParsedPickup], existing: [PickupCode]) -> [ParsedPickup] {
         guard !items.isEmpty else { return [] }
+        let aliases = StationAliases.load()
         let pending = existing.filter { !$0.isPickedUp }
         var seen: [ParsedPickup] = []
         return items.filter { item in
-            let key = duplicateKey(code: item.code, station: item.station)
-            let duplicate = pending.contains {
-                duplicateKey(code: $0.code, station: $0.station) == key
-                    && !item.differentParcel(carrier: $0.carrier, note: $0.note, locker: $0.locker)
-                    && !item.platformConflicts(with: $0.platform)
-            } || seen.contains {
-                duplicateKey(code: $0.code, station: $0.station) == key
-                    && !item.differentParcel(carrier: $0.carrier, note: $0.note, locker: $0.locker)
-                    && !item.platformConflicts(with: $0.platform)
-            }
+            let matches = pending.filter { compatible(item, with: $0, aliases: aliases) }
+            let seenMatches = seen.filter { PickupCodeParser.compatible(item, $0) }
+            let duplicate = matches.count == 1
+                || matches.contains { specificMatch(item, with: $0, aliases: aliases) }
+                || seenMatches.count == 1
+                || seenMatches.contains { specificMatch(item, with: $0) }
             if !duplicate { seen.append(item) }
             return !duplicate
         }
@@ -170,19 +258,33 @@ enum AutoImport {
     struct ImportPlan {
         var additions: [ParsedPickup]
         var updates: [UUID: PickupCode] = [:]
+        /// 本批各条短信的本机指纹，落盘后记录，防已取后重放
+        /// （关闭保存原文时原文为空，只能靠指纹认出同一条短信）。
+        var sourceFingerprints: [String] = []
         var count: Int { additions.count + updates.count }
     }
 
-    /// 只有能定位到唯一一件待取包裹时才合并滞留提醒。不能凭同码修改别人的包裹。
-    private static func reminderUpdate(_ parsed: ParsedPickup, matches: [PickupCode]) -> PickupCode? {
-        let urgent = ["滞留", "即将超时", "免费保管即将", "已超时", "已逾期"].contains(where: parsed.rawText.contains)
-        guard urgent || parsed.freeUntil != nil else { return nil }
-        let compatible = matches.filter {
-            !parsed.differentParcel(carrier: $0.carrier, note: $0.note, locker: $0.locker)
-        }
-        guard compatible.count == 1, let original = compatible.first else { return nil }
+    /// 只有能定位到唯一一件待取包裹时才合并信息：滞留提醒、
+    /// 免费截止，以及后续短信补充的柜号/快递/站名/平台/尾号
+    /// （只补空字段，不覆盖已有值）。多候选不猜，不能凭同码
+    /// 修改别人的包裹；无任何变化返回 nil，保证重放幂等。
+    private static func fieldUpdate(_ parsed: ParsedPickup, matches: [PickupCode]) -> PickupCode? {
+        guard matches.count == 1, let original = matches.first else { return nil }
         var updated = original
         if updated.locker.isEmpty { updated.locker = parsed.locker }
+        if updated.carrier.isEmpty { updated.carrier = parsed.carrier }
+        if (updated.station.isEmpty || StationName.isGeneric(updated.station)),
+           !parsed.station.isEmpty, !StationName.isGeneric(parsed.station) {
+            updated.station = parsed.station
+        }
+        if updated.platform == .sms, parsed.platform != .sms {
+            updated.platform = parsed.platform
+        }
+        if updated.note.isEmpty, parsed.note.hasPrefix("尾号") {
+            updated.note = parsed.note
+        }
+        let urgent = ["滞留", "即将超时", "免费保管即将", "已超时", "已逾期"]
+            .contains(where: parsed.rawText.contains)
         if urgent && !updated.note.contains("即将超时") {
             updated.note = updated.note.isEmpty ? "即将超时" : updated.note + " · 即将超时"
         }
@@ -195,39 +297,47 @@ enum AutoImport {
     /// 核对页与后台共用。先找需要更新的旧件，再单独计算新件，防止提前去重吞掉提醒。
     static func plan(_ items: [ParsedPickup], existing: [PickupCode],
                      keepDuplicates: Bool = false, background: Bool = false) -> ImportPlan {
-        if keepDuplicates { return ImportPlan(additions: items) }
+        let fingerprints = items.map(\.rawText).filter { !$0.isEmpty }.map { fingerprint(of: $0) }
+        if keepDuplicates {
+            return ImportPlan(additions: items, sourceFingerprints: fingerprints)
+        }
         // 同批到件+催取先合并字段，截止/滞留不因导入顺序丢失。
         let items = PickupCodeParser.deduplicated(items)
         var plan = ImportPlan(additions: background ? reviewCandidates(items, existing: existing)
-                                                   : newCandidates(items, existing: existing))
+                                                   : newCandidates(items, existing: existing),
+                              sourceFingerprints: fingerprints)
         if background {
-            // 后台重放旧短信：24 小时内已取的同码同站，原文相同或
-            // 迟到催取都不自动新增待取，避免用户白跑一趟；
-            // 隔天同码新包裹不受影响，前台手动导入也不受此限。
+            // 后台重放旧短信：24 小时内已取的同码相容件，同一条短信
+            // （原文相同或本机指纹命中）或迟到催取都不自动新增待取，
+            // 避免用户白跑一趟。关闭保存原文时原文为空，靠导入时
+            // 记录的指纹认出重放；指纹只存哈希、30 天自动清除，
+            // 不永久按取件码过滤：不同柜（柜号冲突）与隔天同码
+            // 新包裹不受影响，前台手动导入也不受此限。
             let picked = existing.filter { $0.isPickedUp && $0.deletedAt == nil }
+            let recent = recentMessageFingerprints()
             plan.additions = plan.additions.filter { item in
                 !picked.contains { record in
                     guard let pickedAt = record.pickedUpAt,
                           Date().timeIntervalSince(pickedAt) < 86400,
-                          duplicateKey(code: record.code, station: record.station)
-                              == duplicateKey(code: item.code, station: item.station),
-                          !item.differentParcel(carrier: record.carrier, note: record.note, locker: record.locker),
-                          !item.platformConflicts(with: record.platform) else { return false }
+                          compatible(item, with: record) else { return false }
                     let urgent = ["滞留", "即将超时", "免费保管即将", "已超时", "已逾期"]
                         .contains(where: item.rawText.contains)
                     let sameText = !item.rawText.isEmpty && item.rawText == record.rawText
-                    return urgent || sameText
+                    let replay = !item.rawText.isEmpty
+                        && recent.contains(fingerprint(of: item.rawText))
+                    return urgent || sameText || replay
                 }
             }
         }
-        let pending = Dictionary(grouping: existing.filter { !$0.isPickedUp }) {
-            duplicateKey(code: $0.code, station: $0.station)
-        }
+        let aliases = StationAliases.load()
+        let pending = existing.filter { !$0.isPickedUp }
         for item in items {
-            let key = duplicateKey(code: item.code, station: item.station)
-            guard let matches = pending[key] else { continue }
-            let latest = matches.map { plan.updates[$0.uuid] ?? $0 }
-            if let update = reminderUpdate(item, matches: latest) { plan.updates[update.uuid] = update }
+            let matches = pending
+                .map { plan.updates[$0.uuid] ?? $0 }
+                .filter { compatible(item, with: $0, aliases: aliases) }
+            if let update = fieldUpdate(item, matches: matches) {
+                plan.updates[update.uuid] = update
+            }
         }
         return plan
     }
@@ -264,6 +374,7 @@ enum AutoImport {
         guard count > 0 else { return 0 }
         store.insert(contentsOf: newItems, replacements: batch.updates, onSaved: {
             if !rawText.isEmpty { markImported(fingerprint: fingerprint(of: rawText)) }
+            recordMessageFingerprints(batch.sourceFingerprints)
             onSaved?(count)
         }, onFailed: onFailed)
         return count
@@ -297,10 +408,18 @@ enum AutoImport {
         guard !store.needsRecovery else {
             return "取件通数据待恢复，请解锁后打开取件通按提示恢复，再重新导入"
         }
-        let input = String(trimmed.prefix(20000))
+        // 先折叠成片空行再限长：两条短信间夹上万个换行时，
+        // 不能只存首条却把整段记为已导入。折叠后仍超长则只处理
+        // 前一部分并明确告知，不记整段已导入，余下可分段再导。
+        let collapsed = trimmed.replacingOccurrences(
+            of: #"(?:[ \t]*\r?\n){3,}"#, with: "\n\n", options: .regularExpression)
+        let truncated = collapsed.count > 20000
+        let input = String(collapsed.prefix(20000))
         // 规则优先，解析不出时 AI 兜底（本机优先，云端需用户开启）
         let parsed = await AIParser.parseWithFallback(input, channel: "后台导入", providers: providers)
-        guard !parsed.isEmpty else { return "未识别到取件码" }
+        guard !parsed.isEmpty else {
+            return truncated ? "内容较长，前一部分未识别到取件码，请分段导入" : "未识别到取件码"
+        }
         // 重放同一短信先确认之前的写入。失败时重写现有快照，避免重复插入或误报成功。
         if !store.readyToSync, !(await store.waitForWrites()) {
             store.retrySave()
@@ -308,28 +427,36 @@ enum AutoImport {
         }
         let batch = plan(parsed, existing: store.codes, background: true)
         let candidates = batch.additions
+        // 同码多候选歧义（无站名催取对东西两站都相容）单独保留并提示核对，
+        // 不绑给其中一件；同码同站不同快递/柜号也提示。
         let ambiguous = candidates.contains { item in
             store.codes.contains {
                 !$0.isPickedUp
-                    && duplicateKey(code: $0.code, station: $0.station)
+                    && (duplicateKey(code: $0.code, station: $0.station)
                         == duplicateKey(code: item.code, station: item.station)
+                        || compatible(item, with: $0))
             }
         }
-        let inserted = commit(batch, rawText: text, into: store)
+        // 部分成功不把整段记为已导入，余下内容还能再导。
+        let inserted = commit(batch, rawText: truncated ? "" : text, into: store)
         guard await store.waitForWrites() else {
             return "识别到取件码，但保存失败，请解锁后打开取件通重试"
         }
         await sync(store.codes)
         if inserted == 0 {
-            markImported(fingerprint: fingerprint(of: text))
-            return "识别到的取件码都已在列表中，未重复导入"
+            if !truncated { markImported(fingerprint: fingerprint(of: text)) }
+            recordMessageFingerprints(batch.sourceFingerprints)
+            return truncated
+                ? "识别到的取件码都已在列表中，未重复导入；内容较长，仅处理前一部分，请分段导入剩余内容"
+                : "识别到的取件码都已在列表中，未重复导入"
         }
         let aiCount = candidates.filter(\.aiParsed).count
         var messages: [String] = []
         if !candidates.isEmpty { messages.append("已导入 \(candidates.count) 个取件码") }
         if aiCount > 0 { messages.append("其中 \(aiCount) 个由 AI 解析") }
-        if !batch.updates.isEmpty { messages.append("已更新 \(batch.updates.count) 件待取提醒") }
+        if !batch.updates.isEmpty { messages.append("已更新 \(batch.updates.count) 件待取信息") }
         if ambiguous { messages.append("含同码包裹，请核对") }
+        if truncated { messages.append("内容较长，仅处理前一部分，请分段导入剩余内容") }
         return messages.joined(separator: "，")
     }
 

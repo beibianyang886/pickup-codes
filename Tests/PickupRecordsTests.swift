@@ -255,6 +255,44 @@ enum PickupRecordsTests {
         check("旧记录回填室内柜号",
               PickupCode(code: "321704", rawText: "请凭321704至春天大道2号室内兔喜快递柜取件")
                   .backfilledLocker().locker == "2号室内柜")
+        // build-206 审计修复：分享分辨柜号、备份合并补另一柜、改别名关门提醒不消失
+        let indoor = PickupCode(code: "321704", station: "春天大道兔喜快递柜",
+                                locker: "2号室内柜", createdAt: now)
+        let outdoor = PickupCode(code: "321704", station: "春天大道兔喜快递柜",
+                                 locker: "2号室外柜", createdAt: now)
+        let shareText = PickupShare([indoor, outdoor]).text
+        check("分享文本分辨室内外柜", shareText.contains("2号室内柜  321704")
+              && shareText.contains("2号室外柜  321704"))
+        let lockerBackup = BackupService.decode(
+            BackupService.exportData(codes: [indoor, outdoor])!)!
+        check("备份合并补齐另一柜",
+              BackupService.newRecords(from: lockerBackup, existing: [indoor]).map(\.locker)
+                  == ["2号室外柜"])
+        check("备份合并同柜仍去重",
+              BackupService.newRecords(from: lockerBackup, existing: [indoor, outdoor]).isEmpty)
+        var aliasAfter = StationAliases()
+        let springCodes = [indoor, outdoor]
+        let springHours = [
+            PickupCode.normalizedStation("春天大道兔喜快递柜"):
+                StationHours(name: "春天大道兔喜快递柜", closeMinute: 21 * 60 + 30, leadMinutes: 30)
+        ]
+        check("改别名前关门计划", StationClosingReminder.plan(
+            springCodes, hours: springHours, aliases: aliasAfter,
+            now: at(20, 0), calendar: clock, limit: 64).count == 1)
+        aliasAfter.assign(["春天大道兔喜快递柜"], to: "家门口")
+        let aliasPlan = StationClosingReminder.plan(
+            springCodes, hours: springHours, aliases: aliasAfter,
+            now: at(20, 0), calendar: clock, limit: 64)
+        check("改别名后按原站名回退关门提醒", aliasPlan.count == 1
+              && aliasPlan[0].station == "家门口" && aliasPlan[0].fireDate == at(21, 0))
+        let migratedHours = StationHoursSettings.migrated(
+            springHours, from: [PickupCode.normalizedStation("春天大道兔喜快递柜")],
+            to: PickupCode.normalizedStation("家门口"), name: "家门口")
+        check("营业时间随别名迁移", migratedHours.count == 1
+              && migratedHours[PickupCode.normalizedStation("家门口")]?.name == "家门口"
+              && StationClosingReminder.plan(
+                    springCodes, hours: migratedHours, aliases: aliasAfter,
+                    now: at(20, 0), calendar: clock, limit: 64).count == 1)
         print("\(checks) 项列表、提醒、实时活动与备份检查通过")
     }
 }

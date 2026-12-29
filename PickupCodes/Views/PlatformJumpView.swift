@@ -21,11 +21,6 @@ struct PlatformJumpView: View {
     @State private var entranceGeneration = 0
     @State private var showingEdit = false
     @State private var visibleTargets = PlatformJump.visibleTargets
-    /// 身份码：未导入走导入引导 sheet，已导入全屏出示大图。
-    @State private var identityImport: IdentityPlatform?
-    @State private var identityShowing: IdentityPlatform?
-    /// 导入 / 删除后刷新「已导入 / 未导入」状态。
-    @State private var identityRevision = 0
 
     /// 图标网格：每格最小 80pt，iPhone 上自然排成 3–4 列
     private let columns = [
@@ -48,8 +43,6 @@ struct PlatformJumpView: View {
                             platformGrid
                                 .id(entranceGeneration)
                         }
-
-                        identitySection
 
                         if !lastJumpMessage.isEmpty {
                             Text(lastJumpMessage)
@@ -81,14 +74,6 @@ struct PlatformJumpView: View {
                 entranceGeneration += 1
             }) {
                 PlatformEditView()
-            }
-            .sheet(item: $identityImport) { platform in
-                IdentityCodeImportView(platform: platform) {
-                    identityRevision += 1
-                }
-            }
-            .fullScreenCover(item: $identityShowing) { platform in
-                IdentityCodeViewer(platform: platform)
             }
             .sensoryFeedbackCompat(.impactLight, trigger: jumpFeedback)
             .onChangeCompat(of: isActive) { active in
@@ -124,81 +109,6 @@ struct PlatformJumpView: View {
         .padding(.vertical, 4)
     }
 
-    /// 身份码常驻入口：淘宝、拼多多各一，与平台图标同款平铺。
-    /// 未导入点按进导入引导；已导入点按全屏大图出示，长按可更换 / 删除。
-    private var identitySection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("身份码")
-                .font(.headline)
-            LazyVGrid(columns: columns, spacing: 24) {
-                ForEach(IdentityPlatform.allCases) { platform in
-                    // identityRevision 变化（导入 / 删除）时整页重绘，状态随之刷新
-                    let imported = IdentityCodeStore.exists(platform)
-                    Button {
-                        jumpFeedback += 1
-                        if imported {
-                            identityShowing = platform
-                        } else {
-                            identityImport = platform
-                        }
-                    } label: {
-                        VStack(spacing: 8) {
-                            Image(platform.iconAssetName)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 68, height: 68)
-                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                .shadow(color: .black.opacity(isLegacyIOS16 ? 0 : 0.10),
-                                        radius: 5, y: 2)
-                            VStack(spacing: 2) {
-                                Text(platform.displayName)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.primary)
-                                Text(imported ? "已导入，点按出示" : "未导入，点按导入")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                            .frame(height: 32, alignment: .top)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressableScaleButtonStyle())
-                    .contextMenu {
-                        if imported {
-                            Button {
-                                identityShowing = platform
-                            } label: {
-                                Label("出示大图", systemImage: "qrcode")
-                            }
-                            Button {
-                                identityImport = platform
-                            } label: {
-                                Label("更换截图", systemImage: "photo.on.rectangle")
-                            }
-                            Button(role: .destructive) {
-                                IdentityCodeStore.delete(platform)
-                                identityRevision += 1
-                            } label: {
-                                Label("删除身份码", systemImage: "trash")
-                            }
-                        } else {
-                            Button {
-                                identityImport = platform
-                            } label: {
-                                Label("导入截图", systemImage: "photo.on.rectangle")
-                            }
-                        }
-                    }
-                }
-            }
-            Text("身份码截图只存本机、不会自动刷新。已导入点按全屏出示（大图页可一键去平台刷新），长按可更换或删除；导入超过 7 天出示时会提醒可能过期。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
 }
 
 /// 单个平台图标格：自带入场状态，网格换代次重建时
